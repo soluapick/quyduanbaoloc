@@ -201,11 +201,39 @@ async function makeBackup() {
   return new File(parts, `so-dat-${today()}.json`, { type: 'application/json' });
 }
 
+async function makeZipBackup() {
+  const [projects, entries, images] = await Promise.all(STORES.map(all));
+  const safe = t => String(t || '').replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').replace(/^\.+/, '').slice(0, 40).trim() || 'du-an';
+  const files = [], list = images.map((i, n) => {
+    const e = entries.find(x => x.id === i.entryId), p = projects.find(x => x.id === e?.projectId);
+    const name = `anh/${safe(p?.name)}/${safe(e?.date)}_${n + 1}.jpg`;
+    files.push({ name, data: i.data });
+    return { id: i.id, entryId: i.entryId, type: i.type, file: name };
+  });
+  const json = JSON.stringify({ app: 'sodat', version: 1, projects, entries, images: list });
+  files.unshift({ name: 'data.json', data: new TextEncoder().encode(json) });
+  return new File(makeZip(files), `so-dat-${today()}.zip`, { type: 'application/zip' });
+}
+
+// Đọc file ZIP hoặc JSON, trả về dữ liệu có ảnh dạng ArrayBuffer
+async function readBackup(file) {
+  const buf = await file.arrayBuffer();
+  const zip = new Uint8Array(buf, 0, 2).join() === '80,75' ? await readZip(buf) : null;
+  if (zip && !zip.has('data.json')) throw new Error('ZIP không có data.json');
+  const d = JSON.parse(new TextDecoder().decode(zip ? zip.get('data.json') : buf));
+  if (!Array.isArray(d.images)) throw new Error('không phải file sao lưu Sổ Đất');
+  d.images = d.images.map(({ file: name, data, ...i }) => {
+    const raw = zip ? zip.get(name) : Uint8Array.from(atob(data), c => c.charCodeAt(0)).buffer;
+    if (!raw) throw new Error('thiếu ảnh trong file sao lưu');
+    return { ...i, type: 'image/jpeg', data: raw };
+  });
+  return d;
+}
+
 async function restore(file, replace) {
-  const d = JSON.parse(await file.text());
+  const d = await readBackup(file);
   if (d.app !== 'sodat' || !STORES.every(s => Array.isArray(d[s]) && d[s].every(r => typeof r.id === 'string'))) throw new Error('không phải file sao lưu Sổ Đất');
   if (!d.entries.every(e => Number.isFinite(e.amount) && typeof e.date === 'string')) throw new Error('dữ liệu lần góp bị hỏng');
-  d.images = d.images.map(i => ({ ...i, type: 'image/jpeg', data: Uint8Array.from(atob(i.data), c => c.charCodeAt(0)).buffer }));
   const mine = new Map([...await all('projects'), ...await all('entries')].map(r => [r.id, r.updatedAt]));
   await write(s => {
     if (replace) STORES.forEach(n => s(n).clear());
@@ -224,13 +252,16 @@ async function restore(file, replace) {
 }
 
 function backupSheet() {
-  sheet('Sao lưu & khôi phục', `<form><p class="mute">File JSON gồm dự án, các khoản góp, thu về và ảnh chứng từ. File không được mã hóa, hãy cất ở nơi riêng tư.</p><button type="button" class="primary" id="make">Tạo file sao lưu</button><button type="button" class="primary" id="save" hidden>Lưu file vào máy</button><label>Nhập từ file JSON<input type="file" id="import" accept=".json,application/json"></label><button type="button" id="merge">Gộp với dữ liệu hiện có</button><button type="button" class="danger" id="replace">Ghi đè toàn bộ</button></form>`);
+  sheet('Sao lưu & khôi phục', `<form><p class="mute">File sao lưu (ZIP hoặc JSON) gồm dự án, các khoản góp, thu về và ảnh chứng từ. File không được mã hóa, hãy cất ở nơi riêng tư.</p><button type="button" class="primary" id="makezip">Tạo file ZIP (ảnh riêng từng file)</button><button type="button" id="make">Tạo file JSON</button><button type="button" class="primary" id="save" hidden>Lưu file vào máy</button><label>Nhập từ file ZIP hoặc JSON<input type="file" id="import" accept=".zip,.json,application/zip,application/json"></label><button type="button" id="merge">Gộp với dữ liệu hiện có</button><button type="button" class="danger" id="replace">Ghi đè toàn bộ</button></form>`);
   $('#sheet form').onsubmit = e => e.preventDefault();
   let backup;
-  $('#make').onclick = async () => {
-    try { toast('Đang tạo file…'); backup = await makeBackup(); $('#save').hidden = false; toast('Xong, bấm "Lưu file vào máy"'); }
+  const create = fn => async () => {
+    backup = null; $('#save').hidden = true;
+    try { toast('Đang tạo file…'); backup = await fn(); $('#save').hidden = false; toast('Xong, bấm "Lưu file vào máy"'); }
     catch { toast('Không tạo được file sao lưu'); }
   };
+  $('#make').onclick = create(makeBackup);
+  $('#makezip').onclick = create(makeZipBackup);
   // Tách 2 bước vì iPhone chỉ cho mở bảng Chia sẻ ngay sau khi chạm
   $('#save').onclick = async () => {
     if (navigator.canShare?.({ files: [backup] })) {
