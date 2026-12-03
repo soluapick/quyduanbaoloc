@@ -34,3 +34,4 @@ input,textarea,select{font:16px -apple-system,system-ui,sans-serif;padding:12px;
 @keyframes in{from{opacity:0;transform:translateY(10px)}}
 @keyframes up{from{transform:translateY(100%)}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+[hidden]{display:none!important}
