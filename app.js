@@ -24,13 +24,19 @@ const write = fn => new Promise((ok, no) => {
 const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t.timer); t.timer = setTimeout(() => t.classList.remove('show'), 3000); };
 const imgUrl = i => { const u = URL.createObjectURL(new Blob([i.data], { type: i.type })); urls.push(u); return u; };
 // type 'thu' = tiền thu về, còn lại là tiền góp
-const sum = (a, thu = false) => a.reduce((n, e) => n + ((e.type === 'thu') === thu ? e.amount : 0), 0);
+const ME = 'Thắng BL';
+// type: 'gop' (tôi góp), 'nhan' (người khác góp cho tôi), 'thu', 'hd'
+const sum = (a, type = 'gop') => a.reduce((n, e) => n + ((e.type || 'gop') === type ? e.amount : 0), 0);
 const signed = n => (n > 0 ? '+' : '') + vnd(n);
 const money = v => { const d = String(v ?? '').replace(/\D/g, '').slice(0, 15); return d ? Number(d).toLocaleString('vi-VN') : ''; };
 const share = (mine, group) => group > 0 ? (mine / group * 100).toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + '%' : 'chưa nhập';
 const stats = (es, p) => {
-  const out = sum(es), back = sum(es, true);
-  return `<p>Đã thu về: <b>${vnd(back)}</b></p><p>Thu − góp: <b>${signed(back - out)}</b></p>` + (p ? `<p>Vốn cả nhóm: <b>${p.groupTotal ? vnd(p.groupTotal) : 'chưa nhập'}</b></p><p>Tỷ lệ của tôi: <b>${share(out, p.groupTotal)}</b></p>` : '');
+  const out = sum(es), back = sum(es, 'thu'), got = sum(es, 'nhan'), owner = p?.role === 'chu';
+  const group = p?.groupTotal || (owner ? out + got : 0);
+  const people = new Map();
+  es.filter(e => e.type === 'nhan').forEach(e => people.set(e.holder, (people.get(e.holder) || 0) + e.amount));
+  const others = owner || got ? `<p>Người khác góp cho ${ME}: <b>${vnd(got)}</b></p>` + (p ? [...people].map(([n, v]) => `<p>• ${esc(n)}: ${vnd(v)} (${share(v, group)})</p>`).join('') : '') : '';
+  return others + `<p>Đã thu về: <b>${vnd(back)}</b></p><p>Thu − góp: <b>${signed(back - out)}</b></p>` + (p ? `<p>Vốn cả nhóm: <b>${group ? vnd(group) : 'chưa nhập'}</b></p><p>Tỷ lệ của tôi: <b>${share(out, group)}</b></p>` : '');
 };
 
 async function render() {
@@ -40,12 +46,12 @@ async function render() {
   const view = $('#view'), top = $('#top');
   if (!p) {
     current = null;
-    top.innerHTML = `<div><div class="bar"><h1>Sổ Đất</h1><button id="backup">Sao lưu</button></div><small>Tổng vốn tôi đã góp</small><div class="total">${vnd(sum(entries))}</div><small>${projects.length} dự án</small>${stats(entries)}</div>`;
+    top.innerHTML = `<div><div class="bar"><h1>Sổ Đất</h1><button id="backup">Sao lưu</button></div><small>Tổng vốn ${ME} đã góp</small><div class="total">${vnd(sum(entries))}</div><small>${projects.length} dự án</small>${stats(entries)}</div>`;
     view.innerHTML = `<input class="wide" id="q" type="search" placeholder="Tìm dự án, vị trí, người nhận" value="${esc(query)}"><div class="wide" id="list" style="display:contents"></div>`;
     const list = () => {
       const found = projects.filter(x => `${x.name} ${x.place} ${x.holder}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => b.updatedAt - a.updatedAt);
-      $('#list').innerHTML = found.map(x => { const es = entries.filter(e => e.projectId === x.id); return `<article class="card tap" data-id="${esc(x.id)}"><h3>${esc(x.name)}</h3><p class="mute">${esc(x.place)}</p><p class="money">${vnd(sum(es))}</p><p class="mute">${es.filter(e => !['thu', 'hd'].includes(e.type)).length} lần góp · Tỷ lệ: ${share(sum(es), x.groupTotal)}
-Thu − góp: ${signed(sum(es, true) - sum(es))}</p></article>`; }).join('') || '<p class="wide mute">Chưa có dự án. Bấm ＋ để thêm.</p>';
+      $('#list').innerHTML = found.map(x => { const es = entries.filter(e => e.projectId === x.id); return `<article class="card tap" data-id="${esc(x.id)}"><h3>${esc(x.name)}</h3><p class="mute">${x.role === 'chu' ? ME + ' đứng chính · Nhận góp: ' + vnd(sum(es, 'nhan')) : ME + ' góp cho ' + esc(x.holder || 'người khác')}</p><p class="mute">${esc(x.place)}</p><p class="money">${vnd(sum(es))}</p><p class="mute">${es.filter(e => (e.type || 'gop') === 'gop').length} lần góp · Tỷ lệ: ${share(sum(es), x.groupTotal || (x.role === 'chu' ? sum(es) + sum(es, 'nhan') : 0))}
+Thu − góp: ${signed(sum(es, 'thu') - sum(es))}</p></article>`; }).join('') || '<p class="wide mute">Chưa có dự án. Bấm ＋ để thêm.</p>';
       document.querySelectorAll('[data-id]').forEach(c => c.onclick = () => { current = c.dataset.id; render(); scrollTo(0, 0); });
     };
     list();
@@ -53,8 +59,8 @@ Thu − góp: ${signed(sum(es, true) - sum(es))}</p></article>`; }).join('') || 
     $('#backup').onclick = backupSheet;
   } else {
     const es = entries.filter(e => e.projectId === p.id).sort((a, b) => b.date.localeCompare(a.date));
-    top.innerHTML = `<div><div class="bar"><button id="back">‹ Quay lại</button><button id="edit">Sửa dự án</button></div><h1>${esc(p.name)}</h1><small>${esc(p.place)}${p.holder ? ' · Người nhận: ' + esc(p.holder) : ''}</small><small>Tôi đã góp</small><div class="total">${vnd(sum(es))}</div>${stats(es, p)}</div>`;
-    view.innerHTML = (p.note ? `<p class="wide mute">${esc(p.note)}</p>` : '') + (es.map(e => `<article class="card" data-e="${esc(e.id)}"><div class="bar"><div><p class="mute">${e.type === 'hd' ? 'Hợp đồng' : e.type === 'thu' ? 'Thu về' : 'Góp vốn'}</p><p class="money">${e.type === 'hd' ? esc(e.title || 'Hợp đồng') : vnd(e.amount)}</p><p class="mute">${esc(e.date.split('-').reverse().join('/'))}${e.holder ? ' · ' + esc(e.holder) : ''}</p></div><button data-edit>Sửa</button></div><p class="mute">${esc(e.note)}</p><div class="thumbs"></div></article>`).join('') || '<p class="wide mute">Chưa có giao dịch nào. Bấm ＋ để thêm.</p>');
+    top.innerHTML = `<div><div class="bar"><button id="back">‹ Quay lại</button><button id="edit">Sửa dự án</button></div><h1>${esc(p.name)}</h1><small>${[esc(p.place), p.role === 'chu' ? ME + ' đứng chính' : p.holder ? 'Người nhận: ' + esc(p.holder) : ''].filter(Boolean).join(' · ')}</small><small>${ME} đã góp</small><div class="total">${vnd(sum(es))}</div>${stats(es, p)}</div>`;
+    view.innerHTML = (p.note ? `<p class="wide mute">${esc(p.note)}</p>` : '') + (es.map(e => `<article class="card" data-e="${esc(e.id)}"><div class="bar"><div><p class="mute">${e.type === 'hd' ? 'Hợp đồng' : e.type === 'thu' ? 'Thu về' : e.type === 'nhan' ? 'Người khác góp cho ' + ME : ME + ' góp vốn'}</p><p class="money">${e.type === 'hd' ? esc(e.title || 'Hợp đồng') : vnd(e.amount)}</p><p class="mute">${esc(e.date.split('-').reverse().join('/'))}${e.holder ? ' · ' + esc(e.holder) : ''}</p></div><button data-edit>Sửa</button></div><p class="mute">${esc(e.note)}</p><div class="thumbs"></div></article>`).join('') || '<p class="wide mute">Chưa có giao dịch nào. Bấm ＋ để thêm.</p>');
     es.forEach(e => {
       const card = view.querySelector(`[data-e="${CSS.escape(e.id)}"]`);
       const imgs = images.filter(i => i.entryId === e.id), list = imgs.map(imgUrl);
@@ -88,10 +94,12 @@ function onSave(fn) {
 
 function projectSheet(old) {
   const p = old || {};
-  sheet(old ? 'Sửa dự án' : 'Dự án mới', `<form>${field('Tên dự án', 'name', p.name, 'required')}${field('Vị trí', 'place', p.place)}${field('Người nhận tiền', 'holder', p.holder)}${field('Tổng vốn cả nhóm (₫, gồm cả phần tôi)', 'groupTotal', money(p.groupTotal), 'inputmode="numeric"')}${note(p.note)}${actions(old)}</form>`);
+  sheet(old ? 'Sửa dự án' : 'Dự án mới', `<form><label>Loại dự án<select name="role"><option value="gop">${ME} góp cho người khác</option><option value="chu"${p.role === 'chu' ? ' selected' : ''}>${ME} đứng chính (nhận góp)</option></select></label>${field('Tên dự án', 'name', p.name, 'required')}${field('Vị trí', 'place', p.place)}<div id="holder">${field('Người nhận tiền', 'holder', p.holder)}</div>${field('Tổng vốn cả nhóm (₫, gồm cả phần tôi)', 'groupTotal', money(p.groupTotal), 'inputmode="numeric"')}${note(p.note)}${actions(old)}</form>`);
+  const role = $('[name=role]'), showHolder = () => { $('#holder').hidden = role.value === 'chu'; };
+  role.onchange = showHolder; showHolder();
   const g = $('[name=groupTotal]');
   g.oninput = () => { g.value = money(g.value); };
-  onSave(async f => { f.groupTotal = Number(f.groupTotal.replace(/\D/g, '')); const id = p.id || uid(); await write(s => s('projects').put({ ...f, id, updatedAt: Date.now() })); current = id; });
+  onSave(async f => { if (f.role === 'chu') f.holder = ''; f.groupTotal = Number(f.groupTotal.replace(/\D/g, '')); const id = p.id || uid(); await write(s => s('projects').put({ ...f, id, updatedAt: Date.now() })); current = id; });
   if (old) $('#del').onclick = async () => {
     if (!confirm('Xóa dự án cùng toàn bộ giao dịch và ảnh?')) return;
     const [es, is] = await Promise.all([all('entries'), all('images')]);
@@ -114,14 +122,26 @@ async function compress(file) {
 }
 
 function entrySheet(p, old, existing = []) {
-  const e = old || { date: today(), holder: p.holder };
+  const owner = p.role === 'chu';
+  const e = old || { date: today(), type: owner ? 'nhan' : 'gop', holder: owner ? '' : p.holder };
   let keep = [...existing], added = [], busy = false;
-  sheet(old ? 'Sửa giao dịch' : 'Giao dịch mới', `<form><label>Loại<select name="type"><option value="gop">Góp vốn</option><option value="thu"${e.type === 'thu' ? ' selected' : ''}>Thu về (chia lãi, bán đất)</option><option value="hd"${e.type === 'hd' ? ' selected' : ''}>Hợp đồng</option></select></label><div id="hd">${field('Tên / số hợp đồng', 'title', e.title)}</div>${field('Số tiền (₫)', 'amount', e.amount ? e.amount.toLocaleString('vi-VN') : '', 'required inputmode="numeric"')}${field('Ngày', 'date', e.date, 'type="date" required')}${field('Người nhận / người chuyển', 'holder', e.holder)}${note(e.note)}<label>Ảnh chứng từ / hợp đồng (chọn được nhiều ảnh)<input type="file" id="files" accept="image/*" multiple></label><div class="thumbs" id="picked"></div>${actions(old)}</form>`);
+  sheet(old ? 'Sửa giao dịch' : 'Giao dịch mới', `<form><label>Loại<select name="type">${owner || e.type === 'nhan' ? `<option value="nhan"${e.type === 'nhan' ? ' selected' : ''}>Người khác góp cho ${ME}</option>` : ''}<option value="gop"${(e.type || 'gop') === 'gop' ? ' selected' : ''}>${ME} góp vốn</option><option value="thu"${e.type === 'thu' ? ' selected' : ''}>Thu về (chia lãi, bán đất)</option><option value="hd"${e.type === 'hd' ? ' selected' : ''}>Hợp đồng</option></select></label><div id="hd">${field('Tên / số hợp đồng', 'title', e.title)}</div>${field('Số tiền (₫)', 'amount', e.amount ? e.amount.toLocaleString('vi-VN') : '', 'required inputmode="numeric"')}${field('Ngày', 'date', e.date, 'type="date" required')}${field('Người nhận / người chuyển', 'holder', e.holder)}${note(e.note)}<label>Ảnh chứng từ / hợp đồng (chọn được nhiều ảnh)<input type="file" id="files" accept="image/*" multiple></label><div class="thumbs" id="picked"></div>${actions(old)}</form>`);
   const amount = $('[name=amount]');
   amount.oninput = () => { amount.value = money(amount.value); };
   const type = $('[name=type]');
   const toggle = () => { const hd = type.value === 'hd'; $('#hd').hidden = !hd; amount.closest('label').hidden = hd; amount.required = !hd; };
-  type.onchange = toggle; toggle();
+  const holder = $('[name=holder]'), label = holder.closest('label').firstChild;
+  const names = () => {
+    const nhan = type.value === 'nhan';
+    label.textContent = nhan ? 'Người góp' : 'Người nhận / người chuyển';
+    holder.required = nhan;
+  };
+  type.onchange = () => {
+    if (!old && owner) holder.value = '';
+    else if (!old) holder.value = p.holder || '';
+    toggle(); names();
+  };
+  toggle(); names();
   const draw = () => {
     $('#picked').innerHTML = '';
     [...keep, ...added].forEach(i => {
