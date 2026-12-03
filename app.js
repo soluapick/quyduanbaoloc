@@ -1,0 +1,234 @@
+'use strict';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const vnd = n => Number(n).toLocaleString('vi-VN') + ' ₫';
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
+const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+const STORES = ['projects', 'entries', 'images'];
+let db, current = null, query = '', urls = [];
+
+const open = () => new Promise((ok, no) => {
+  const r = indexedDB.open('sodat', 1);
+  r.onupgradeneeded = () => STORES.forEach(s => r.result.createObjectStore(s, { keyPath: 'id' }));
+  r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+});
+const all = s => new Promise((ok, no) => {
+  const r = db.transaction(s).objectStore(s).getAll();
+  r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+});
+const write = fn => new Promise((ok, no) => {
+  const t = db.transaction(STORES, 'readwrite');
+  t.oncomplete = ok; t.onabort = t.onerror = () => no(t.error);
+  fn(s => t.objectStore(s));
+});
+const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t.timer); t.timer = setTimeout(() => t.classList.remove('show'), 3000); };
+const imgUrl = i => { const u = URL.createObjectURL(new Blob([i.data], { type: i.type })); urls.push(u); return u; };
+// type 'thu' = tiền thu về, còn lại là tiền góp
+const sum = (a, thu = false) => a.reduce((n, e) => n + ((e.type === 'thu') === thu ? e.amount : 0), 0);
+const signed = n => (n > 0 ? '+' : '') + vnd(n);
+const money = v => { const d = String(v ?? '').replace(/\D/g, '').slice(0, 15); return d ? Number(d).toLocaleString('vi-VN') : ''; };
+const share = (mine, group) => group > 0 ? (mine / group * 100).toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + '%' : 'chưa nhập';
+const stats = (es, p) => {
+  const out = sum(es), back = sum(es, true);
+  return `<p>Đã thu về: <b>${vnd(back)}</b></p><p>Thu − góp: <b>${signed(back - out)}</b></p>` + (p ? `<p>Vốn cả nhóm: <b>${p.groupTotal ? vnd(p.groupTotal) : 'chưa nhập'}</b></p><p>Tỷ lệ của tôi: <b>${share(out, p.groupTotal)}</b></p>` : '');
+};
+
+async function render() {
+  const [projects, entries, images] = await Promise.all(STORES.map(all));
+  urls.forEach(URL.revokeObjectURL); urls = [];
+  const p = projects.find(x => x.id === current);
+  const view = $('#view'), top = $('#top');
+  if (!p) {
+    current = null;
+    top.innerHTML = `<div><div class="bar"><h1>Sổ Đất</h1><button id="backup">Sao lưu</button></div><small>Tổng vốn tôi đã góp</small><div class="total">${vnd(sum(entries))}</div><small>${projects.length} dự án</small>${stats(entries)}</div>`;
+    view.innerHTML = `<input class="wide" id="q" type="search" placeholder="Tìm dự án, vị trí, người nhận" value="${esc(query)}"><div class="wide" id="list" style="display:contents"></div>`;
+    const list = () => {
+      const found = projects.filter(x => `${x.name} ${x.place} ${x.holder}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => b.updatedAt - a.updatedAt);
+      $('#list').innerHTML = found.map(x => { const es = entries.filter(e => e.projectId === x.id); return `<article class="card tap" data-id="${esc(x.id)}"><h3>${esc(x.name)}</h3><p class="mute">${esc(x.place)}</p><p class="money">${vnd(sum(es))}</p><p class="mute">${es.filter(e => e.type !== 'thu').length} lần góp · Tỷ lệ: ${share(sum(es), x.groupTotal)}
+Thu − góp: ${signed(sum(es, true) - sum(es))}</p></article>`; }).join('') || '<p class="wide mute">Chưa có dự án. Bấm ＋ để thêm.</p>';
+      document.querySelectorAll('[data-id]').forEach(c => c.onclick = () => { current = c.dataset.id; render(); scrollTo(0, 0); });
+    };
+    list();
+    $('#q').oninput = e => { query = e.target.value; list(); };
+    $('#backup').onclick = backupSheet;
+  } else {
+    const es = entries.filter(e => e.projectId === p.id).sort((a, b) => b.date.localeCompare(a.date));
+    top.innerHTML = `<div><div class="bar"><button id="back">‹ Quay lại</button><button id="edit">Sửa dự án</button></div><h1>${esc(p.name)}</h1><small>${esc(p.place)}${p.holder ? ' · Người nhận: ' + esc(p.holder) : ''}</small><small>Tôi đã góp</small><div class="total">${vnd(sum(es))}</div>${stats(es, p)}</div>`;
+    view.innerHTML = (p.note ? `<p class="wide mute">${esc(p.note)}</p>` : '') + (es.map(e => `<article class="card" data-e="${esc(e.id)}"><div class="bar"><div><p class="mute">${e.type === 'thu' ? 'Thu về' : 'Góp vốn'}</p><p class="money">${vnd(e.amount)}</p><p class="mute">${esc(e.date.split('-').reverse().join('/'))}${e.holder ? ' · ' + esc(e.holder) : ''}</p></div><button data-edit>Sửa</button></div><p class="mute">${esc(e.note)}</p><div class="thumbs"></div></article>`).join('') || '<p class="wide mute">Chưa có giao dịch nào. Bấm ＋ để thêm.</p>');
+    es.forEach(e => {
+      const card = view.querySelector(`[data-e="${CSS.escape(e.id)}"]`);
+      const imgs = images.filter(i => i.entryId === e.id), list = imgs.map(imgUrl);
+      list.forEach((u, n) => { const d = document.createElement('div'); d.className = 'thumb'; d.innerHTML = `<img src="${u}" alt="Chứng từ ${n + 1}">`; d.onclick = () => viewer(list, n); card.querySelector('.thumbs').append(d); });
+      card.querySelector('[data-edit]').onclick = () => entrySheet(p, e, imgs);
+    });
+    $('#back').onclick = () => { current = null; render(); };
+    $('#edit').onclick = () => projectSheet(p);
+  }
+}
+
+function sheet(title, body) {
+  const s = $('#sheet');
+  s.innerHTML = `<div class="bar"><h2>${title}</h2><button type="button" id="close">Đóng</button></div>${body}`;
+  if (!s.open) s.showModal();
+  $('#close').onclick = () => s.close();
+  return s;
+}
+const field = (label, name, value, extra = '') => `<label>${label}<input name="${name}" value="${esc(value)}" ${extra}></label>`;
+const note = v => `<label>Ghi chú<textarea name="note" rows="3">${esc(v)}</textarea></label>`;
+const actions = old => `<button class="primary">Lưu</button>${old ? '<button type="button" class="danger" id="del">Xóa</button>' : ''}`;
+function onSave(fn) {
+  const form = $('#sheet form');
+  form.onsubmit = async ev => {
+    ev.preventDefault();
+    const btn = form.querySelector('.primary'); btn.disabled = true;
+    try { await fn(Object.fromEntries(new FormData(form))); $('#sheet').close(); await render(); toast('Đã lưu'); }
+    catch (err) { btn.disabled = false; toast('Không lưu được: ' + (err?.message || 'lỗi bộ nhớ')); }
+  };
+}
+
+function projectSheet(old) {
+  const p = old || {};
+  sheet(old ? 'Sửa dự án' : 'Dự án mới', `<form>${field('Tên dự án', 'name', p.name, 'required')}${field('Vị trí', 'place', p.place)}${field('Người nhận tiền', 'holder', p.holder)}${field('Tổng vốn cả nhóm (₫, gồm cả phần tôi)', 'groupTotal', money(p.groupTotal), 'inputmode="numeric"')}${note(p.note)}${actions(old)}</form>`);
+  const g = $('[name=groupTotal]');
+  g.oninput = () => { g.value = money(g.value); };
+  onSave(async f => { f.groupTotal = Number(f.groupTotal.replace(/\D/g, '')); const id = p.id || uid(); await write(s => s('projects').put({ ...f, id, updatedAt: Date.now() })); current = id; });
+  if (old) $('#del').onclick = async () => {
+    if (!confirm('Xóa dự án cùng toàn bộ giao dịch và ảnh?')) return;
+    const [es, is] = await Promise.all([all('entries'), all('images')]);
+    const ids = new Set(es.filter(e => e.projectId === p.id).map(e => e.id));
+    await write(s => { s('projects').delete(p.id); ids.forEach(i => s('entries').delete(i)); is.filter(i => ids.has(i.entryId)).forEach(i => s('images').delete(i.id)); });
+    $('#sheet').close(); current = null; render();
+  };
+}
+
+async function compress(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image(); img.src = url; await img.decode();
+    const k = Math.min(1, 2000 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', .85));
+    return { type: 'image/jpeg', data: await blob.arrayBuffer() };
+  } finally { URL.revokeObjectURL(url); }
+}
+
+function entrySheet(p, old, existing = []) {
+  const e = old || { date: today(), holder: p.holder };
+  let keep = [...existing], added = [], busy = false;
+  sheet(old ? 'Sửa giao dịch' : 'Giao dịch mới', `<form><label>Loại<select name="type"><option value="gop">Góp vốn</option><option value="thu"${e.type === 'thu' ? ' selected' : ''}>Thu về (chia lãi, bán đất)</option></select></label>${field('Số tiền (₫)', 'amount', e.amount ? e.amount.toLocaleString('vi-VN') : '', 'required inputmode="numeric"')}${field('Ngày', 'date', e.date, 'type="date" required')}${field('Người nhận / người chuyển', 'holder', e.holder)}${note(e.note)}<label>Ảnh chứng từ (chọn được nhiều ảnh)<input type="file" id="files" accept="image/*" multiple></label><div class="thumbs" id="picked"></div>${actions(old)}</form>`);
+  const amount = $('[name=amount]');
+  amount.oninput = () => { amount.value = money(amount.value); };
+  const draw = () => {
+    $('#picked').innerHTML = '';
+    [...keep, ...added].forEach(i => {
+      const d = document.createElement('div'); d.className = 'thumb';
+      d.innerHTML = `<img src="${imgUrl(i)}" alt="Chứng từ"><button type="button" aria-label="Bỏ ảnh">×</button>`;
+      d.querySelector('button').onclick = () => { keep = keep.filter(x => x !== i); added = added.filter(x => x !== i); draw(); };
+      $('#picked').append(d);
+    });
+  };
+  draw();
+  $('#files').onchange = async ev => {
+    const btn = $('#sheet .primary'); busy = true; btn.disabled = true;
+    for (const file of ev.target.files) {
+      try { added.push(await compress(file)); draw(); } catch { toast('Không đọc được ảnh ' + file.name); }
+    }
+    ev.target.value = ''; busy = false; btn.disabled = false;
+  };
+  onSave(async f => {
+    if (busy) throw new Error('ảnh đang xử lý');
+    const id = e.id || uid();
+    const row = { id, type: f.type, projectId: p.id, amount: Number(f.amount.replace(/\D/g, '')), date: f.date, holder: f.holder, note: f.note, updatedAt: Date.now() };
+    await write(s => {
+      s('entries').put(row);
+      existing.filter(i => !keep.includes(i)).forEach(i => s('images').delete(i.id));
+      added.forEach(i => s('images').put({ ...i, id: uid(), entryId: id }));
+    });
+    navigator.storage?.persist?.();
+  });
+  if (old) $('#del').onclick = async () => {
+    if (!confirm('Xóa giao dịch này và ảnh chứng từ?')) return;
+    await write(s => { s('entries').delete(old.id); existing.forEach(i => s('images').delete(i.id)); });
+    $('#sheet').close(); render();
+  };
+}
+
+function viewer(list, n) {
+  const v = $('#viewer');
+  const show = () => {
+    v.innerHTML = `<div class="stage"><img src="${list[n]}" alt="Chứng từ"></div><nav><button id="prev">‹</button><span>${n + 1}/${list.length}</span><button id="next">›</button><a class="btn" href="${list[n]}" download="chung-tu-${n + 1}.jpg">Tải</a><button id="x">Đóng</button></nav>`;
+    const go = d => { n = (n + d + list.length) % list.length; show(); };
+    $('#prev').onclick = () => go(-1); $('#next').onclick = () => go(1); $('#x').onclick = () => v.close();
+    const img = v.querySelector('img'), stage = v.querySelector('.stage');
+    img.onclick = () => img.classList.toggle('zoom');
+    let x0 = null;
+    stage.ontouchstart = e => { x0 = e.touches.length === 1 && !img.classList.contains('zoom') ? e.touches[0].clientX : null; };
+    stage.ontouchend = e => { if (x0 === null) return; const d = e.changedTouches[0].clientX - x0; if (Math.abs(d) > 60) go(d < 0 ? 1 : -1); };
+  };
+  show(); v.showModal();
+}
+
+const toBase64 = i => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.readAsDataURL(new Blob([i.data])); });
+async function makeBackup() {
+  const [projects, entries, images] = await Promise.all(STORES.map(all));
+  const parts = [`{"app":"sodat","version":1,"projects":${JSON.stringify(projects)},"entries":${JSON.stringify(entries)},"images":[`];
+  for (const [n, i] of images.entries()) parts.push((n ? ',' : '') + JSON.stringify({ ...i, data: await toBase64(i) }));
+  parts.push(']}');
+  return new File(parts, `so-dat-${today()}.json`, { type: 'application/json' });
+}
+
+async function restore(file, replace) {
+  const d = JSON.parse(await file.text());
+  if (d.app !== 'sodat' || !STORES.every(s => Array.isArray(d[s]) && d[s].every(r => typeof r.id === 'string'))) throw new Error('không phải file sao lưu Sổ Đất');
+  if (!d.entries.every(e => Number.isFinite(e.amount) && typeof e.date === 'string')) throw new Error('dữ liệu lần góp bị hỏng');
+  d.images = d.images.map(i => ({ ...i, type: 'image/jpeg', data: Uint8Array.from(atob(i.data), c => c.charCodeAt(0)).buffer }));
+  const mine = new Map([...await all('projects'), ...await all('entries')].map(r => [r.id, r.updatedAt]));
+  await write(s => {
+    if (replace) STORES.forEach(n => s(n).clear());
+    // Gộp: bản sửa mới hơn được giữ; ảnh đi theo lần góp được cập nhật
+    const newer = r => replace || !mine.has(r.id) || r.updatedAt > mine.get(r.id);
+    d.projects.filter(newer).forEach(r => s('projects').put(r));
+    const changed = new Set();
+    d.entries.filter(newer).forEach(r => { s('entries').put(r); changed.add(r.id); });
+    const cursor = s('images').openCursor();
+    cursor.onsuccess = () => {
+      const c = cursor.result;
+      if (c) { if (changed.has(c.value.entryId)) c.delete(); c.continue(); }
+      else d.images.filter(i => changed.has(i.entryId)).forEach(i => s('images').put(i));
+    };
+  });
+}
+
+function backupSheet() {
+  sheet('Sao lưu & khôi phục', `<form><p class="mute">File JSON gồm dự án, các khoản góp, thu về và ảnh chứng từ. File không được mã hóa, hãy cất ở nơi riêng tư.</p><button type="button" class="primary" id="make">Tạo file sao lưu</button><button type="button" class="primary" id="save" hidden>Lưu file vào máy</button><label>Nhập từ file JSON<input type="file" id="import" accept=".json,application/json"></label><button type="button" id="merge">Gộp với dữ liệu hiện có</button><button type="button" class="danger" id="replace">Ghi đè toàn bộ</button></form>`);
+  $('#sheet form').onsubmit = e => e.preventDefault();
+  let backup;
+  $('#make').onclick = async () => {
+    try { toast('Đang tạo file…'); backup = await makeBackup(); $('#save').hidden = false; toast('Xong, bấm "Lưu file vào máy"'); }
+    catch { toast('Không tạo được file sao lưu'); }
+  };
+  // Tách 2 bước vì iPhone chỉ cho mở bảng Chia sẻ ngay sau khi chạm
+  $('#save').onclick = async () => {
+    if (navigator.canShare?.({ files: [backup] })) {
+      try { await navigator.share({ files: [backup] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(backup); a.download = backup.name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  };
+  const run = async replace => {
+    const file = $('#import').files[0];
+    if (!file) return toast('Hãy chọn file trước');
+    if (replace && !confirm('Xóa dữ liệu hiện có và thay bằng file này?')) return;
+    try { await restore(file, replace); $('#sheet').close(); current = null; await render(); toast('Đã khôi phục'); }
+    catch (e) { toast('Không nhập được: ' + e.message); }
+  };
+  $('#merge').onclick = () => run(false); $('#replace').onclick = () => run(true);
+}
+
+$('#fab').onclick = async () => {
+  const p = current && (await all('projects')).find(x => x.id === current);
+  p ? entrySheet(p) : projectSheet();
+};
+open().then(d => { db = d; return render(); }).catch(() => toast('Trình duyệt không mở được bộ nhớ'));
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
