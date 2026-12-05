@@ -27,7 +27,26 @@ const imgUrl = i => { const u = URL.createObjectURL(new Blob([i.data], { type: i
 const ME = 'Thắng BL';
 // type: 'gop' (tôi góp), 'nhan' (người khác góp cho tôi), 'thu', 'hd'
 const sum = (a, type = 'gop') => a.reduce((n, e) => n + ((e.type || 'gop') === type ? e.amount : 0), 0);
-const signed = n => (n > 0 ? '+' : '') + vnd(n);
+const signed = n => (n > 0 ? '+\u00a0' : n < 0 ? '-\u00a0' : '') + vnd(Math.abs(n));
+const bar = (mine, group) => group > 0 ? `<div class="ratio"><i style="width:${Math.min(100, mine / group * 100).toFixed(2)}%"></i></div>` : '';
+let shown = null; // trang đang hiển thị, chỉ chạy hiệu ứng khi đổi trang
+function animate() {
+  const page = current || '';
+  if (page === shown) return document.body.classList.remove('enter');
+  document.body.classList.remove('enter', 'forward', 'back');
+  void document.body.offsetWidth;
+  document.body.classList.add('enter', ...(shown === null ? [] : [page ? 'forward' : 'back']));
+  shown = page;
+  document.querySelectorAll('.card').forEach((c, n) => c.style.animationDelay = Math.min(n, 8) * 60 + 'ms');
+  const el = $('header .total');
+  if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const text = el.textContent, end = Number(text.replace(/\D/g, '')), t0 = performance.now();
+  const step = t => { const k = Math.max(0, Math.min(1, (t - t0) / 700)); el.textContent = k < 1 ? vnd(Math.round(end * (1 - (1 - k) ** 3))) : text; if (k < 1 && el.isConnected) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+// vai: 'gop' = người góp, 'nhan' = người nhận
+const who = (n, vai = 'gop') => n ? `<span class="who ${vai}">${esc(n)}</span>` : '';
+const dmy = d => d ? esc(d.split('-').reverse().join('/')) : '';
 const money = v => { const d = String(v ?? '').replace(/\D/g, '').slice(0, 15); return d ? Number(d).toLocaleString('vi-VN') : ''; };
 const share = (mine, group) => group > 0 ? (mine / group * 100).toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + '%' : 'chưa nhập';
 const stats = (es, p) => {
@@ -35,8 +54,9 @@ const stats = (es, p) => {
   const group = p?.groupTotal || (owner ? out + got : 0);
   const people = new Map();
   es.filter(e => e.type === 'nhan').forEach(e => people.set(e.holder, (people.get(e.holder) || 0) + e.amount));
-  const others = owner || got ? `<p>Người khác góp cho ${ME}: <b>${vnd(got)}</b></p>` + (p ? [...people].map(([n, v]) => `<p>• ${esc(n)}: ${vnd(v)} (${share(v, group)})</p>`).join('') : '') : '';
-  return others + `<p>Đã thu về: <b>${vnd(back)}</b></p><p>Thu − góp: <b>${signed(back - out)}</b></p>` + (p ? `<p>Vốn cả nhóm: <b>${group ? vnd(group) : 'chưa nhập'}</b></p><p>Tỷ lệ của tôi: <b>${share(out, group)}</b></p>` : '');
+  const tile = (label, value) => `<div><span>${label}</span><b>${value}</b></div>`;
+  const rows = p && people.size ? `<ul class="people">${[...people].map(([n, v]) => `<li>${who(n)}<b>${vnd(v)}</b><i>${share(v, group)}</i></li>`).join('')}</ul>` : '';
+  return `<div class="tiles">${owner || got ? tile('Nhận góp', vnd(got)) : ''}${tile('Đã thu về', vnd(back))}${tile('Thu − góp', signed(back - out))}${p ? tile('Vốn cả nhóm', group ? vnd(group) : 'chưa nhập') + tile('Tỷ lệ của tôi', share(out, group)) : ''}</div>` + rows;
 };
 
 async function render() {
@@ -46,21 +66,21 @@ async function render() {
   const view = $('#view'), top = $('#top');
   if (!p) {
     current = null;
-    top.innerHTML = `<div><div class="bar"><h1>Sổ Đất</h1><button id="backup">Sao lưu</button></div><small>Tổng vốn ${ME} đã góp</small><div class="total">${vnd(sum(entries))}</div><small>${projects.length} dự án</small>${stats(entries)}</div>`;
+    top.innerHTML = `<div><div class="bar"><h1>Sổ Đất</h1><button id="backup">Sao lưu</button></div><small>Tổng vốn ${ME} đã góp</small><div class="totalrow"><div class="total">${vnd(sum(entries))}</div><button id="detail">Chi tiết</button></div><small>${projects.length} dự án</small>${stats(entries)}</div>`;
     view.innerHTML = `<input class="wide" id="q" type="search" placeholder="Tìm dự án, vị trí, người nhận" value="${esc(query)}"><div class="wide" id="list" style="display:contents"></div>`;
     const list = () => {
       const found = projects.filter(x => `${x.name} ${x.place} ${x.holder}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => b.updatedAt - a.updatedAt);
-      $('#list').innerHTML = found.map(x => { const es = entries.filter(e => e.projectId === x.id); return `<article class="card tap" data-id="${esc(x.id)}"><h3>${esc(x.name)}</h3><p class="mute">${x.role === 'chu' ? ME + ' đứng chính · Nhận góp: ' + vnd(sum(es, 'nhan')) : ME + ' góp cho ' + esc(x.holder || 'người khác')}</p><p class="mute">${esc(x.place)}</p><p class="money">${vnd(sum(es))}</p><p class="mute">${es.filter(e => (e.type || 'gop') === 'gop').length} lần góp · Tỷ lệ: ${share(sum(es), x.groupTotal || (x.role === 'chu' ? sum(es) + sum(es, 'nhan') : 0))}
-Thu − góp: ${signed(sum(es, 'thu') - sum(es))}</p></article>`; }).join('') || '<p class="wide mute">Chưa có dự án. Bấm ＋ để thêm.</p>';
+      $('#list').innerHTML = found.map(x => { const es = entries.filter(e => e.projectId === x.id); const group = x.groupTotal || (x.role === 'chu' ? sum(es) + sum(es, 'nhan') : 0); return `<article class="card tap" data-id="${esc(x.id)}"><div class="title"><h3>${esc(x.name)}</h3><time>${dmy(x.date || es.map(e => e.date).sort()[0])}</time></div><p class="mute">${esc(x.place)}</p><p class="roles">${x.role === 'chu' ? who(ME, 'nhan') + ' đứng chính' : who(ME) + ' góp cho ' + (who(x.holder, 'nhan') || 'người khác')}</p><div class="amount"><span>Đã góp</span><p class="money">${vnd(sum(es))}</p></div>${x.role === 'chu' ? `<div class="amount"><span>Nhận góp</span><p class="money">${vnd(sum(es, 'nhan'))}</p></div>` : ''}${bar(sum(es), group)}<div class="facts"><div><span>Lần góp</span><b>${es.filter(e => (e.type || 'gop') === 'gop').length}</b></div><div><span>Tỷ lệ</span><b>${share(sum(es), group)}</b></div><div><span>Thu − góp</span><b>${signed(sum(es, 'thu') - sum(es))}</b></div></div></article>`; }).join('') || '<p class="wide mute">Chưa có dự án. Bấm ＋ để thêm.</p>';
       document.querySelectorAll('[data-id]').forEach(c => c.onclick = () => { current = c.dataset.id; render(); scrollTo(0, 0); });
     };
     list();
     $('#q').oninput = e => { query = e.target.value; list(); };
     $('#backup').onclick = backupSheet;
+    $('#detail').onclick = () => detailSheet(projects, entries);
   } else {
     const es = entries.filter(e => e.projectId === p.id).sort((a, b) => b.date.localeCompare(a.date));
-    top.innerHTML = `<div><div class="bar"><button id="back">‹ Quay lại</button><button id="edit">Sửa dự án</button></div><h1>${esc(p.name)}</h1><small>${[esc(p.place), p.role === 'chu' ? ME + ' đứng chính' : p.holder ? 'Người nhận: ' + esc(p.holder) : ''].filter(Boolean).join(' · ')}</small><small>${ME} đã góp</small><div class="total">${vnd(sum(es))}</div>${stats(es, p)}</div>`;
-    view.innerHTML = (p.note ? `<p class="wide mute">${esc(p.note)}</p>` : '') + (es.map(e => `<article class="card" data-e="${esc(e.id)}"><div class="bar"><div><p class="mute">${e.type === 'hd' ? 'Hợp đồng' : e.type === 'thu' ? 'Thu về' : e.type === 'nhan' ? 'Người khác góp cho ' + ME : ME + ' góp vốn'}</p><p class="money">${e.type === 'hd' ? esc(e.title || 'Hợp đồng') : vnd(e.amount)}</p><p class="mute">${esc(e.date.split('-').reverse().join('/'))}${e.holder ? ' · ' + esc(e.holder) : ''}</p></div><button data-edit>Sửa</button></div><p class="mute">${esc(e.note)}</p><div class="thumbs"></div></article>`).join('') || '<p class="wide mute">Chưa có giao dịch nào. Bấm ＋ để thêm.</p>');
+    top.innerHTML = `<div><div class="bar"><button id="back">‹ Quay lại</button><button id="edit">Sửa dự án</button></div><h1>${esc(p.name)}</h1><small>${[esc(p.place), p.role === 'chu' ? who(ME, 'nhan') + ' đứng chính' : p.holder ? 'Người nhận: ' + who(p.holder, 'nhan') : ''].filter(Boolean).join(' · ')}</small><small>${ME} đã góp</small><div class="total">${vnd(sum(es))}</div>${stats(es, p)}${bar(sum(es), p.groupTotal || (p.role === 'chu' ? sum(es) + sum(es, 'nhan') : 0))}</div>`;
+    view.innerHTML = (p.note ? `<p class="wide mute">${esc(p.note)}</p>` : '') + (es.map(e => `<article class="card" data-e="${esc(e.id)}"><div class="bar"><div><p class="kind">${e.type === 'hd' ? 'Hợp đồng' : e.type === 'thu' ? 'Thu về' : e.type === 'nhan' ? 'Nhận góp' : 'Góp vốn'}</p><p class="mute">${dmy(e.date)}</p></div><button data-edit>Sửa</button></div><p class="money">${e.type === 'hd' ? esc(e.title || 'Hợp đồng') : vnd(e.amount)}</p><p class="roles">${e.type === 'nhan' ? (who(e.holder) || 'Người khác') + ' → ' + who(ME, 'nhan') : e.type === 'thu' ? (who(e.holder) || 'Người chuyển') + ' → ' + who(ME, 'nhan') : e.type === 'hd' ? who(e.holder, 'nhan') : who(ME) + ' → ' + (who(e.holder || p.holder, 'nhan') || 'dự án')}</p><p class="mute">${esc(e.note)}</p><div class="thumbs"></div></article>`).join('') || '<p class="wide mute">Chưa có giao dịch nào. Bấm ＋ để thêm.</p>');
     es.forEach(e => {
       const card = view.querySelector(`[data-e="${CSS.escape(e.id)}"]`);
       const imgs = images.filter(i => i.entryId === e.id), list = imgs.map(imgUrl);
@@ -70,6 +90,14 @@ Thu − góp: ${signed(sum(es, 'thu') - sum(es))}</p></article>`; }).join('') ||
     $('#back').onclick = () => { current = null; render(); };
     $('#edit').onclick = () => projectSheet(p);
   }
+  animate();
+}
+
+function detailSheet(projects, entries) {
+  const total = sum(entries);
+  const rows = projects.map(p => ({ p, v: sum(entries.filter(e => e.projectId === p.id)) })).filter(x => x.v > 0).sort((a, b) => b.v - a.v);
+  const s = sheet('Chi tiết vốn đã góp', (rows.map(({ p, v }) => `<button type="button" class="row" data-go="${esc(p.id)}"><span><b>${esc(p.name)}</b><small>${esc(p.place)}</small></span><span><b class="money">${vnd(v)}</b><small>${share(v, total)} tổng vốn</small></span></button>`).join('') || '<p class="mute">Chưa có khoản góp nào.</p>') + `<div class="sumline"><span>Tổng cộng</span><b class="money">${vnd(total)}</b></div>`);
+  s.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { s.close(); current = b.dataset.go; render(); scrollTo(0, 0); });
 }
 
 function sheet(title, body) {
@@ -94,7 +122,7 @@ function onSave(fn) {
 
 function projectSheet(old) {
   const p = old || {};
-  sheet(old ? 'Sửa dự án' : 'Dự án mới', `<form><label>Loại dự án<select name="role"><option value="gop">${ME} góp cho người khác</option><option value="chu"${p.role === 'chu' ? ' selected' : ''}>${ME} đứng chính (nhận góp)</option></select></label>${field('Tên dự án', 'name', p.name, 'required')}${field('Vị trí', 'place', p.place)}<div id="holder">${field('Người nhận tiền', 'holder', p.holder)}</div>${field('Tổng vốn cả nhóm (₫, gồm cả phần tôi)', 'groupTotal', money(p.groupTotal), 'inputmode="numeric"')}${note(p.note)}${actions(old)}</form>`);
+  sheet(old ? 'Sửa dự án' : 'Dự án mới', `<form><label>Loại dự án<select name="role"><option value="gop">${ME} góp cho người khác</option><option value="chu"${p.role === 'chu' ? ' selected' : ''}>${ME} đứng chính (nhận góp)</option></select></label>${field('Tên dự án', 'name', p.name, 'required')}${field('Ngày dự án', 'date', old ? p.date : today(), 'type="date"')}${field('Vị trí', 'place', p.place)}<div id="holder">${field('Người nhận tiền', 'holder', p.holder)}</div>${field('Tổng vốn cả nhóm (₫, gồm cả phần tôi)', 'groupTotal', money(p.groupTotal), 'inputmode="numeric"')}${note(p.note)}${actions(old)}</form>`);
   const role = $('[name=role]'), showHolder = () => { $('#holder').hidden = role.value === 'chu'; };
   role.onchange = showHolder; showHolder();
   const g = $('[name=groupTotal]');
@@ -179,17 +207,77 @@ function entrySheet(p, old, existing = []) {
 
 function viewer(list, n) {
   const v = $('#viewer');
-  const show = () => {
-    v.innerHTML = `<div class="stage"><img src="${list[n]}" alt="Chứng từ"></div><nav><button id="prev">‹</button><span>${n + 1}/${list.length}</span><button id="next">›</button><a class="btn" href="${list[n]}" download="chung-tu-${n + 1}.jpg">Tải</a><button id="x">Đóng</button></nav>`;
-    const go = d => { n = (n + d + list.length) % list.length; show(); };
-    $('#prev').onclick = () => go(-1); $('#next').onclick = () => go(1); $('#x').onclick = () => v.close();
-    const img = v.querySelector('img'), stage = v.querySelector('.stage');
-    img.onclick = () => img.classList.toggle('zoom');
-    let x0 = null;
-    stage.ontouchstart = e => { x0 = e.touches.length === 1 && !img.classList.contains('zoom') ? e.touches[0].clientX : null; };
-    stage.ontouchend = e => { if (x0 === null) return; const d = e.changedTouches[0].clientX - x0; if (Math.abs(d) > 60) go(d < 0 ? 1 : -1); };
+  v.innerHTML = `<div class="track">${list.map((u, k) => `<div class="slide"><img src="${u}" alt="Chứng từ ${k + 1}" draggable="false"></div>`).join('')}</div><nav><button id="prev" aria-label="Ảnh trước">‹</button><span id="count"></span><button id="next" aria-label="Ảnh sau">›</button><a class="btn" id="dl">Tải</a><button id="x">Đóng</button></nav>`;
+  const track = v.querySelector('.track'), slides = [...track.children];
+  const mark = k => { n = k; $('#count').textContent = `${k + 1}/${list.length}`; $('#dl').href = list[k]; $('#dl').download = `chung-tu-${k + 1}.jpg`; };
+  // Phóng to/thu nhỏ: scale và độ dời của ảnh đang xem
+  let z = 1, tx = 0, ty = 0;
+  const apply = (smooth = false) => {
+    const d = slides[n], img = d.firstElementChild;
+    const mx = Math.max(0, (img.offsetWidth * z - d.clientWidth) / 2), my = Math.max(0, (img.offsetHeight * z - d.clientHeight) / 2);
+    tx = Math.min(mx, Math.max(-mx, tx)); ty = Math.min(my, Math.max(-my, ty));
+    img.style.transition = smooth ? 'transform .25s ease' : 'none';
+    img.style.transform = z > 1 ? `translate(${tx}px, ${ty}px) scale(${z})` : '';
+    track.classList.toggle('locked', z > 1);
   };
-  show(); v.showModal();
+  const unzoom = () => { if (z !== 1) { z = 1; tx = ty = 0; apply(true); } };
+  // Vị trí ngón tay tính từ tâm khung ảnh
+  const point = t => { const r = slides[n].getBoundingClientRect(); return { x: t.clientX - r.left - r.width / 2, y: t.clientY - r.top - r.height / 2 }; };
+  const zoomTo = (next, from, to = from, smooth = false) => {
+    next = Math.min(5, Math.max(1, next));
+    tx = to.x - (from.x - tx) * next / z; ty = to.y - (from.y - ty) * next / z;
+    z = next; apply(smooth);
+  };
+  // Vuốt dùng cuộn gốc của trình duyệt nên có quán tính như app Ảnh
+  const go = k => { unzoom(); track.scrollTo({ left: (k + list.length) % list.length * track.clientWidth, behavior: 'smooth' }); };
+  track.onscroll = () => {
+    const k = Math.round(track.scrollLeft / track.clientWidth);
+    if (k !== n && slides[k]) { unzoom(); mark(k); }
+  };
+  slides.forEach(d => d.onclick = e => { if (z > 1) unzoom(); else zoomTo(2.5, point(e), undefined, true); });
+  $('#prev').onclick = () => go(n - 1); $('#next').onclick = () => go(n + 1); $('#x').onclick = () => v.close();
+  // Vuốt xuống để đóng: ảnh đi theo ngón tay, thả quá 100px thì đóng
+  let start = null, last = null, pinch = null, dy = 0;
+  const move = y => { track.style.transform = y ? `translateY(${y}px) scale(${1 - Math.min(y, 400) / 1600})` : ''; v.style.opacity = y ? 1 - Math.min(y, 400) / 600 : ''; };
+  track.style.transition = ''; v.style.opacity = '';
+  const two = e => {
+    const a = point(e.touches[0]), b = point(e.touches[1]);
+    return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, m: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+  };
+  track.ontouchstart = e => {
+    track.style.transition = 'none';
+    if (e.touches.length === 2) { pinch = two(e); start = last = null; dy = 0; move(0); return; }
+    dy = 0; start = last = e.touches[0];
+  };
+  // passive: false để chặn trình duyệt tự cuộn khi đang dùng hai ngón
+  track.addEventListener('touchmove', onMove, { passive: false });
+  function onMove(e) {
+    if (e.touches.length === 2 && pinch) {
+      e.preventDefault();
+      const now = two(e); zoomTo(z * now.d / pinch.d, pinch.m, now.m); pinch = now; return;
+    }
+    if (!start || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    if (z > 1) { e.preventDefault(); tx += t.clientX - last.clientX; ty += t.clientY - last.clientY; last = t; apply(); return; }
+    const x = t.clientX - start.clientX, y = t.clientY - start.clientY;
+    if (!dy && Math.abs(x) > Math.abs(y)) { if (Math.abs(x) > 10) start = null; return; }
+    dy = Math.max(0, y); move(dy);
+  }
+  track.ontouchend = track.ontouchcancel = e => {
+    if (e.touches.length < 2) pinch = null;
+    // nhấc một ngón sau khi chụm: ngón còn lại tiếp tục kéo ảnh
+    if (e.touches.length === 1) { start = last = z > 1 ? e.touches[0] : null; return; }
+    if (z < 1.05) unzoom();
+    if (!start) return;
+    start = null; track.style.transition = 'transform .22s ease';
+    if (e.type === 'touchend' && dy > 100) { move(innerHeight); setTimeout(() => { v.close(); v.style.opacity = ''; }, 200); }
+    else move(0);
+    dy = 0;
+  };
+  // viewer dựng lại DOM mỗi lần mở nên không bị gắn trùng sự kiện
+  mark(n);
+  v.showModal();
+  track.scrollLeft = n * track.clientWidth;
 }
 
 const toBase64 = i => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.readAsDataURL(new Blob([i.data])); });
