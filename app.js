@@ -4,12 +4,12 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 const vnd = n => Number(n).toLocaleString('vi-VN') + ' ₫';
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
-const STORES = ['projects', 'entries', 'images'];
+const STORES = ['projects', 'entries', 'images', 'names'];
 let db, current = null, query = '', urls = [];
 
 const open = () => new Promise((ok, no) => {
-  const r = indexedDB.open('sodat', 1);
-  r.onupgradeneeded = () => STORES.forEach(s => r.result.createObjectStore(s, { keyPath: 'id' }));
+  const r = indexedDB.open('sodat', 2);
+  r.onupgradeneeded = () => STORES.forEach(s => { if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, { keyPath: 'id' }); });
   r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
 });
 const all = s => new Promise((ok, no) => {
@@ -26,7 +26,22 @@ const imgUrl = i => { const u = URL.createObjectURL(new Blob([i.data], { type: i
 // type 'thu' = tiền thu về, còn lại là tiền góp
 const ME = 'Thắng BL';
 // type: 'gop' (tôi góp), 'nhan' (người khác góp cho tôi), 'thu', 'hd'
-const sum = (a, type = 'gop') => a.reduce((n, e) => n + ((e.type || 'gop') === type ? e.amount : 0), 0);
+// khoản thu có trích lại cho người khác chỉ tính phần Thắng BL giữ
+const passedOn = e => (e.shares || []).reduce((n, x) => n + x.amount, 0);
+const own = e => e.type === 'thu' ? e.amount - passedOn(e) : e.amount;
+const sum = (a, type = 'gop') => a.reduce((n, e) => n + ((e.type || 'gop') === type ? own(e) : 0), 0);
+// chia khoản tiền về theo tỷ lệ vốn qua Thắng BL: phần mình + phần từng người góp cùng
+function splitShares(es, amount, p) {
+  if (p?.partners?.length) {
+    const shares = p.partners.map(x => ({ name: x.name, amount: Math.round(amount * x.pct / 100) }));
+    return { shares, mine: amount - shares.reduce((n, x) => n + x.amount, 0), pool: 0, myRatio: 1 - p.partners.reduce((n, x) => n + x.pct, 0) / 100 };
+  }
+  const mine = sum(es), others = new Map();
+  es.filter(e => e.type === 'nhan').forEach(e => { const n = String(e.holder || '').trim() || 'Chưa ghi tên'; others.set(n, (others.get(n) || 0) + e.amount); });
+  const pool = mine + [...others.values()].reduce((a, b) => a + b, 0);
+  const shares = pool > 0 ? [...others].map(([name, v]) => ({ name, amount: Math.round(amount * v / pool) })) : [];
+  return { shares, mine: amount - shares.reduce((n, x) => n + x.amount, 0), pool, myRatio: pool ? mine / pool : 0 };
+}
 const signed = n => (n > 0 ? '+\u00a0' : n < 0 ? '-\u00a0' : '') + vnd(Math.abs(n));
 const bar = (mine, group) => group > 0 ? `<div class="ratio"><i style="width:${Math.min(100, mine / group * 100).toFixed(2)}%"></i></div>` : '';
 let shown = null; // trang đang hiển thị, chỉ chạy hiệu ứng khi đổi trang
@@ -63,6 +78,61 @@ const icon = title => {
   const k = /giấy|sổ|hợp đồng|chứng/.test(t) ? 'doc' : /quy hoạch|bản đồ|sơ đồ/.test(t) ? 'plan' : /diện tích|kích thước/.test(t) ? 'area' : /pháp/.test(t) ? 'law' : 'info';
   return `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
 };
+// dự án có tiền người khác góp: 'chu' (đứng chính) và 'tg' (trung gian: gom vốn rồi góp chung cho người nhận)
+const pooled = r => r === 'chu' || r === 'tg';
+// Sổ tên: danh sách tên đã lưu, gợi ý ở các ô nhập tên
+let nameBook = [];
+const nameKey = n => String(n || '').trim().toLowerCase();
+const loadNames = async () => { nameBook = (await all('names')).sort((a, b) => a.name.localeCompare(b.name, 'vi')); };
+async function addName(name, note = '') {
+  name = String(name || '').trim();
+  if (!name) return false;
+  if (nameBook.some(x => nameKey(x.name) === nameKey(name))) { toast('Tên này đã có trong sổ'); return false; }
+  await write(s => s('names').put({ id: uid(), name, note }));
+  await loadNames(); toast('Đã lưu vào sổ tên'); return true;
+}
+function suggest(input) {
+  const box = document.createElement('div'); box.className = 'suggest'; box.hidden = true; input.after(box);
+  input.autocomplete = 'off';
+  const draw = () => {
+    const q = nameKey(input.value);
+    const list = nameBook.filter(x => nameKey(x.name).includes(q) && nameKey(x.name) !== q).slice(0, 12);
+    const isNew = q && !nameBook.some(x => nameKey(x.name) === q);
+    box.innerHTML = list.map(x => `<button type="button" class="chip pick" data-n="${esc(x.name)}">${esc(x.name)}</button>`).join('') + (isNew ? `<button type="button" class="chip add save">＋ Lưu “${esc(input.value.trim())}” vào sổ tên</button>` : '');
+    box.hidden = !box.innerHTML;
+  };
+  box.onclick = async ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    if (b.dataset.n !== undefined) { input.value = b.dataset.n; input.dispatchEvent(new Event('input', { bubbles: true })); }
+    else await addName(input.value);
+    draw();
+  };
+  input.addEventListener('focus', draw); input.addEventListener('input', draw);
+  input.addEventListener('blur', () => setTimeout(() => { box.hidden = true; }, 250));
+}
+const bindNames = root => root.querySelectorAll('[name=holder],[name=to],.pn').forEach(i => { if (!i.dataset.sg) { i.dataset.sg = 1; suggest(i); } });
+function nameSheet(editing = null) {
+  const x = editing ? nameBook.find(n => n.id === editing) : null;
+  sheet('Sổ tên', `<form id="nf"><label>Tên<input name="nm" required maxlength="40" autocomplete="off" value="${esc(x?.name)}"></label><label>Ghi chú (không bắt buộc)<input name="nt" maxlength="60" autocomplete="off" placeholder="Số điện thoại, quan hệ..." value="${esc(x?.note)}"></label><button class="primary">${x ? 'Lưu thay đổi' : 'Thêm vào sổ'}</button>${x ? '<button type="button" class="danger" id="nd">Xóa tên này</button><button type="button" id="nc">Hủy</button>' : ''}</form><button type="button" id="nimp" class="wide">Nhập các tên đã dùng trong app</button><div class="names">${nameBook.map(n => `<button type="button" class="row" data-id="${esc(n.id)}"><span><b>${esc(n.name)}</b><small>${esc(n.note)}</small></span><span>Sửa</span></button>`).join('') || '<p class="mute">Sổ tên đang trống.</p>'}</div>`);
+  const form = $('#nf');
+  form.onsubmit = async ev => {
+    ev.preventDefault();
+    const nm = form.nm.value.trim(), nt = form.nt.value.trim();
+    if (nameBook.some(n => n.id !== editing && nameKey(n.name) === nameKey(nm))) return toast('Tên này đã có trong sổ');
+    await write(s => s('names').put({ id: editing || uid(), name: nm, note: nt }));
+    await loadNames(); nameSheet(); toast('Đã lưu');
+  };
+  if (x) { $('#nd').onclick = async () => { if (!confirm('Xóa tên này khỏi sổ? Các giao dịch đã ghi không bị đổi.')) return; await write(s => s('names').delete(editing)); await loadNames(); nameSheet(); }; $('#nc').onclick = () => nameSheet(); }
+  $('#nimp').onclick = async () => {
+    const [ps, es] = await Promise.all([all('projects'), all('entries')]);
+    const found = [...ps.flatMap(p => [p.holder, ...(p.partners || []).map(t => t.name)]), ...es.flatMap(e => [e.holder, e.to, ...(e.shares || []).map(t => t.name)])];
+    const fresh = [...new Map(found.map(n => [nameKey(n), String(n || '').trim()]).filter(([k]) => k && !nameBook.some(b => nameKey(b.name) === k))).values()];
+    if (!fresh.length) return toast('Không có tên mới để nhập');
+    await write(s => fresh.forEach(name => s('names').put({ id: uid(), name, note: '' })));
+    await loadNames(); nameSheet(); toast(`Đã nhập ${fresh.length} tên`);
+  };
+  document.querySelectorAll('#sheet .names [data-id]').forEach(b => b.onclick = () => nameSheet(b.dataset.id));
+}
 const infos = p => Array.isArray(p.infos) ? p.infos : [];
 const chips = (p, add) => infos(p).map((x, n) => `<button type="button" class="chip" data-info="${n}" data-p="${esc(p.id)}">${icon(x.title)}${esc(x.title)}</button>`).join('') + (add ? `<button type="button" class="chip add" data-info="new" data-p="${esc(p.id)}">＋ Nhãn</button>` : '');
 const bindChips = projects => document.querySelectorAll('.chip[data-info]').forEach(b => b.onclick = ev => {
@@ -129,27 +199,29 @@ const dmy = d => d ? esc(d.split('-').reverse().join('/')) : '';
 const money = v => { const d = String(v ?? '').replace(/\D/g, '').slice(0, 15); return d ? Number(d).toLocaleString('vi-VN') : ''; };
 const share = (mine, group) => group > 0 ? (mine / group * 100).toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + '%' : 'chưa nhập';
 const stats = (es, p) => {
-  const out = sum(es), back = sum(es, 'thu'), got = sum(es, 'nhan'), owner = p?.role === 'chu';
-  const group = p?.groupTotal || (owner ? out + got : 0);
+  const out = sum(es), back = sum(es, 'thu'), got = sum(es, 'nhan'), owner = pooled(p?.role);
+  const group = p?.groupTotal || (owner || got ? out + got : 0);
   const people = new Map();
   es.filter(e => e.type === 'nhan').forEach(e => people.set(e.holder, (people.get(e.holder) || 0) + e.amount));
+  const passed = es.reduce((n, e) => n + passedOn(e), 0);
   const tile = (label, value) => `<div><span>${label}</span><b>${value}</b></div>`;
   const rows = p && people.size ? `<ul class="people">${[...people].map(([n, v]) => `<li>${who(n)}<b>${vnd(v)}</b><i>${share(v, group)}</i></li>`).join('')}</ul>` : '';
-  return `<div class="tiles">${owner || got ? tile('Nhận góp', vnd(got)) : ''}${tile('Đã thu về', vnd(back))}${tile('Thu − góp', signed(back - out))}${p ? tile('Vốn cả nhóm', group ? vnd(group) : 'chưa nhập') + tile('Tỷ lệ của tôi', share(out, group)) : ''}</div>` + rows;
+  return `<div class="tiles">${owner || got ? tile('Nhận góp', vnd(got)) : ''}${tile('Đã thu về (phần tôi)', vnd(back))}${passed ? tile('Đã trích lại cho người khác', vnd(passed)) : ''}${tile('Thu − góp', signed(back - out))}${p?.partners?.length ? tile('Tỷ lệ chia lời của tôi', (100 - p.partners.reduce((n, x) => n + x.pct, 0)).toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + '%') : ''}${p ? tile('Vốn cả nhóm', group ? vnd(group) : 'chưa nhập') + tile('Tỷ lệ của tôi', share(out, group)) : ''}</div>` + rows;
 };
 
 async function render() {
+  await loadNames();
   const [projects, entries, images] = await Promise.all(STORES.map(all));
   urls.forEach(URL.revokeObjectURL); urls = [];
   const p = projects.find(x => x.id === current);
   const view = $('#view'), top = $('#top');
   if (!p) {
     current = null;
-    top.innerHTML = `<div><div class="bar"><h1>Sổ Đất</h1><button id="backup">Sao lưu</button></div><small>Tổng vốn ${ME} đã góp</small><div class="totalrow"><div class="total">${vnd(sum(entries))}</div><button id="detail">Chi tiết</button></div><small>${projects.length} dự án</small>${stats(entries)}</div>`;
+    top.innerHTML = `<div><div class="bar"><h1>Sổ Đất</h1><span class="tbtns"><button id="namebtn">Sổ tên</button><button id="backup">Sao lưu</button></span></div><small>Tổng vốn ${ME} đã góp</small><div class="totalrow"><div class="total">${vnd(sum(entries))}</div><button id="detail">Chi tiết</button></div><small>${projects.length} dự án</small>${stats(entries)}</div>`;
     view.innerHTML = `<input class="wide" id="q" type="search" placeholder="Tìm dự án, vị trí, người nhận" value="${esc(query)}"><div class="wide" id="list" style="display:contents"></div>`;
     const list = () => {
       const found = projects.filter(x => `${x.name} ${x.place} ${x.holder}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => b.updatedAt - a.updatedAt);
-      $('#list').innerHTML = found.map(x => { const es = entries.filter(e => e.projectId === x.id); const group = x.groupTotal || (x.role === 'chu' ? sum(es) + sum(es, 'nhan') : 0); return `<article class="card tap${x.role === 'chu' ? ' chu' : ''}" data-id="${esc(x.id)}"><div class="title"><h3><small class="tag">${x.role === 'chu' ? 'Đứng chính' : 'Góp vốn'}</small>${esc(x.name)}</h3><time>${dmy(x.date || es.map(e => e.date).sort()[0])}</time></div><div class="chips">${mapLink(x)}${chips(x)}</div><p class="roles">${x.role === 'chu' ? who(ME, 'nhan') + ' đứng chính' : who(ME) + ' góp cho ' + (who(x.holder, 'nhan') || 'người khác')}</p><div class="amount"><span>Đã góp</span><p class="money">${vnd(sum(es))}</p></div>${x.role === 'chu' ? `<div class="amount"><span>Nhận góp</span><p class="money">${vnd(sum(es, 'nhan'))}</p></div>` : ''}${bar(sum(es), group)}<div class="facts"><div><span>Lần góp</span><b>${es.filter(e => (e.type || 'gop') === 'gop').length}</b></div><div><span>Tỷ lệ</span><b>${share(sum(es), group)}</b></div><div><span>Thu − góp</span><b>${signed(sum(es, 'thu') - sum(es))}</b></div></div></article>`; }).join('') || '<p class="wide mute">Chưa có dự án. Bấm ＋ để thêm.</p>';
+      $('#list').innerHTML = found.map(x => { const es = entries.filter(e => e.projectId === x.id); const group = x.groupTotal || (pooled(x.role) || sum(es, 'nhan') ? sum(es) + sum(es, 'nhan') : 0); return `<article class="card tap${x.role === 'chu' ? ' chu' : x.role === 'tg' ? ' tg' : ''}" data-id="${esc(x.id)}"><div class="title"><h3><small class="tag">${x.role === 'chu' ? 'Đứng chính' : x.role === 'tg' ? 'Trung gian' : 'Góp vốn'}</small>${esc(x.name)}</h3><time>${dmy(x.date || es.map(e => e.date).sort()[0])}</time></div><div class="chips">${mapLink(x)}${chips(x)}</div><p class="roles">${x.role === 'chu' ? who(ME, 'nhan') + ' đứng chính' : x.role === 'tg' ? who(ME) + ' + người khác góp chung cho ' + (who(x.holder, 'nhan') || 'người nhận') : who(ME) + ' góp cho ' + (who(x.holder, 'nhan') || 'người khác')}</p><div class="amount"><span>Đã góp</span><p class="money">${vnd(sum(es))}</p></div>${pooled(x.role) || sum(es, 'nhan') ? `<div class="amount"><span>Nhận góp</span><p class="money">${vnd(sum(es, 'nhan'))}</p></div>` : ''}${bar(sum(es), group)}<div class="facts"><div><span>Lần góp</span><b>${es.filter(e => (e.type || 'gop') === 'gop').length}</b></div><div><span>Tỷ lệ</span><b>${share(sum(es), group)}</b></div><div><span>Thu − góp</span><b>${signed(sum(es, 'thu') - sum(es))}</b></div></div></article>`; }).join('') || '<p class="wide mute">Chưa có dự án. Bấm ＋ để thêm.</p>';
       document.querySelectorAll('.maplink').forEach(a => a.onclick = ev => ev.stopPropagation());
       bindChips(projects);
       document.querySelectorAll('[data-id]').forEach(c => c.onclick = () => { current = c.dataset.id; render(); scrollTo(0, 0); });
@@ -157,11 +229,12 @@ async function render() {
     list();
     $('#q').oninput = e => { query = e.target.value; list(); };
     $('#backup').onclick = backupSheet;
+    $('#namebtn').onclick = () => nameSheet();
     $('#detail').onclick = () => detailSheet(projects, entries);
   } else {
     const es = entries.filter(e => e.projectId === p.id).sort((a, b) => b.date.localeCompare(a.date));
-    top.innerHTML = `<div><div class="bar"><button id="back">‹ Quay lại</button><button id="edit">Sửa dự án</button></div><h1>${esc(p.name)}</h1><small>${[p.role === 'chu' ? who(ME, 'nhan') + ' đứng chính' : p.holder ? 'Người nhận: ' + who(p.holder, 'nhan') : ''].filter(Boolean).join(' · ')}</small><div class="chips">${mapLink(p)}${chips(p, true)}</div><small>${ME} đã góp</small><div class="total">${vnd(sum(es))}</div>${stats(es, p)}${bar(sum(es), p.groupTotal || (p.role === 'chu' ? sum(es) + sum(es, 'nhan') : 0))}</div>`;
-    view.innerHTML = (p.note ? `<p class="wide mute">${esc(p.note)}</p>` : '') + (es.map(e => `<article class="card entry e-${['nhan', 'thu', 'hd'].includes(e.type) ? e.type : 'gop'}" data-e="${esc(e.id)}"><div class="bar"><div><p class="kind">${e.type === 'hd' ? 'Hợp đồng' : e.type === 'thu' ? 'Thu về' : e.type === 'nhan' ? 'Nhận góp' : 'Góp vốn'}</p><p class="mute">${dmy(e.date)}</p></div><button data-edit>Sửa</button></div><p class="money">${e.type === 'hd' ? esc(e.title || 'Hợp đồng') : vnd(e.amount)}</p><p class="roles">${e.type === 'nhan' ? (who(e.holder) || 'Người khác') + ' → ' + who(ME, 'nhan') : e.type === 'thu' ? (who(e.holder) || 'Người chuyển') + ' → ' + who(ME, 'nhan') : e.type === 'hd' ? who(e.holder, 'nhan') : who(ME) + ' → ' + (who(e.holder || p.holder, 'nhan') || 'dự án')}</p><p class="mute">${esc(e.note)}</p><div class="thumbs"></div></article>`).join('') || '<p class="wide mute">Chưa có giao dịch nào. Bấm ＋ để thêm.</p>');
+    top.innerHTML = `<div><div class="bar"><button id="back">‹ Quay lại</button><button id="edit">Sửa dự án</button></div><h1>${esc(p.name)}</h1><small>${[p.role === 'chu' ? who(ME, 'nhan') + ' đứng chính' : p.role === 'tg' ? who(ME) + ' + người khác góp chung cho ' + (who(p.holder, 'nhan') || 'người nhận') : p.holder ? 'Người nhận: ' + who(p.holder, 'nhan') : ''].filter(Boolean).join(' · ')}</small><div class="chips">${mapLink(p)}${chips(p, true)}</div><small>${ME} đã góp</small><div class="total">${vnd(sum(es))}</div>${stats(es, p)}${bar(sum(es), p.groupTotal || (pooled(p.role) || sum(es, 'nhan') ? sum(es) + sum(es, 'nhan') : 0))}</div>`;
+    view.innerHTML = (p.note ? `<p class="wide mute">${esc(p.note)}</p>` : '') + (es.map(e => `<article class="card entry e-${['nhan', 'thu', 'hd'].includes(e.type) ? e.type : 'gop'}" data-e="${esc(e.id)}"><div class="bar"><div><p class="kind">${e.type === 'hd' ? 'Hợp đồng' : e.type === 'thu' ? 'Thu về' : e.type === 'nhan' ? 'Nhận góp' : 'Góp vốn'}</p><p class="mute">${dmy(e.date)}</p></div><button data-edit>Sửa</button></div><p class="money">${e.type === 'hd' ? esc(e.title || 'Hợp đồng') : vnd(e.amount)}</p><p class="roles">${e.type === 'nhan' ? (who(e.holder) || 'Người khác') + ' → ' + who(ME, 'nhan') + ((e.to ?? (p.role === 'tg' ? p.holder : '')) ? ' → ' + who(e.to ?? p.holder, 'nhan') : '') : e.type === 'thu' ? (who(e.holder) || 'Người chuyển') + ' → ' + who(ME, 'nhan') : e.type === 'hd' ? who(e.holder, 'nhan') : who(ME) + ' → ' + (who(e.holder || p.holder, 'nhan') || 'dự án')}</p>${e.shares?.length ? `<p class="mute splitline">Thắng BL giữ ${vnd(own(e))}. Trích lại: ${e.shares.map(x => who(x.name, 'nhan') + ' ' + vnd(x.amount)).join(' · ')}</p>` : ''}<p class="mute">${esc(e.note)}</p><div class="thumbs"></div></article>`).join('') || '<p class="wide mute">Chưa có giao dịch nào. Bấm ＋ để thêm.</p>');
     es.forEach(e => {
       const card = view.querySelector(`[data-e="${CSS.escape(e.id)}"]`);
       const imgs = images.filter(i => i.entryId === e.id), list = imgs.map(imgUrl);
@@ -175,11 +248,50 @@ async function render() {
   animate();
 }
 
+// Gom tiền theo từng người: got = đã nhận (từ tôi góp và tiền tôi chuyển tiếp), gave = đã góp cho tôi, back = đã chuyển lại (thu về)
+function peopleStats(projects, entries) {
+  const people = new Map();
+  const add = (name, field, e, p) => {
+    const label = String(name || '').trim() || 'Chưa ghi tên', key = label.toLowerCase();
+    if (!people.has(key)) people.set(key, { label, got: 0, gave: 0, back: 0, paid: 0, by: { got: new Map(), gave: new Map(), back: new Map(), paid: new Map() } });
+    const x = people.get(key); x[field] += e.amount; x.by[field].set(p.name, (x.by[field].get(p.name) || 0) + e.amount);
+  };
+  for (const e of entries) {
+    const p = projects.find(x => x.id === e.projectId); if (!p) continue;
+    const t = e.type || 'gop';
+    if (t === 'gop') add(e.holder || p.holder, 'got', e, p);
+    else if (t === 'nhan') { add(e.holder, 'gave', e, p); const to = e.to ?? (p.role === 'tg' ? p.holder : ''); if (to) add(to, 'got', e, p); }
+    else if (t === 'thu') { add(e.holder, 'back', e, p); (e.shares || []).forEach(x => add(x.name, 'paid', { amount: x.amount }, p)); }
+  }
+  return [...people.values()];
+}
+
 function detailSheet(projects, entries) {
-  const total = sum(entries);
-  const rows = projects.map(p => ({ p, v: sum(entries.filter(e => e.projectId === p.id)) })).filter(x => x.v > 0).sort((a, b) => b.v - a.v);
-  const s = sheet('Chi tiết vốn đã góp', (rows.map(({ p, v }) => `<button type="button" class="row" data-go="${esc(p.id)}"><span><b>${esc(p.name)}</b><small>${pin(p.place)}</small></span><span><b class="money">${vnd(v)}</b><small>${share(v, total)} tổng vốn</small></span></button>`).join('') || '<p class="mute">Chưa có khoản góp nào.</p>') + `<div class="sumline"><span>Tổng cộng</span><b class="money">${vnd(total)}</b></div>`);
-  s.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { s.close(); current = b.dataset.go; render(); scrollTo(0, 0); });
+  const total = sum(entries), people = peopleStats(projects, entries);
+  const tabs = [
+    ['project', 'Theo dự án'],
+    ['got', 'Đã nhận', 'Tiền mỗi người đã nhận: từ phần bạn góp và từ tiền bạn chuyển tiếp.', 'nhan'],
+    ['gave', 'Đã góp', 'Tiền mỗi người đã góp cho bạn.', 'gop'],
+    ['paid', 'Đã trích', 'Tiền Thắng BL đã trích lại cho từng người từ các lần chia tiền.', 'nhan'],
+    ['back', 'Chuyển lại', 'Tiền thu về mỗi người đã trả bạn.', 'gop']
+  ];
+  const body = key => {
+    if (key === 'project') {
+      const rows = projects.map(p => ({ p, v: sum(entries.filter(e => e.projectId === p.id)) })).filter(x => x.v > 0).sort((a, b) => b.v - a.v);
+      return (rows.map(({ p, v }) => `<button type="button" class="row" data-go="${esc(p.id)}"><span><b>${esc(p.name)}</b><small>${pin(p.place)}</small></span><span><b class="money">${vnd(v)}</b><small>${share(v, total)} tổng vốn</small></span></button>`).join('') || '<p class="mute">Chưa có khoản góp nào.</p>') + `<div class="sumline"><span>Tổng cộng</span><b class="money">${vnd(total)}</b></div>`;
+    }
+    const [, , note, vai] = tabs.find(t => t[0] === key);
+    const list = people.filter(x => x[key] > 0).sort((a, b) => b[key] - a[key]), all = list.reduce((n, x) => n + x[key], 0);
+    return `<p class="mute tabnote">${note}</p>` + (list.map(x => `<div class="row"><span><b>${who(x.label, vai)}</b><small>${[...x.by[key]].map(([n, v]) => esc(n) + ': ' + vnd(v)).join('<br>')}</small></span><span><b class="money">${vnd(x[key])}</b><small>${share(x[key], all)}</small></span></div>`).join('') || '<p class="mute">Chưa có dữ liệu.</p>') + `<div class="sumline"><span>Tổng cộng</span><b class="money">${vnd(all)}</b></div>`;
+  };
+  const s = sheet('Chi tiết', `<div class="tabs" role="tablist">${tabs.map(([k, label], n) => `<button type="button" role="tab" class="tab${n ? '' : ' on'}" data-tab="${k}">${label}</button>`).join('')}</div><div id="tabbody"></div>`);
+  const show = key => {
+    s.querySelectorAll('.tab').forEach(b => { const on = b.dataset.tab === key; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+    const box = $('#tabbody'); box.innerHTML = body(key); box.classList.remove('swap'); void box.offsetWidth; box.classList.add('swap');
+    box.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { s.close(); current = b.dataset.go; render(); scrollTo(0, 0); });
+  };
+  s.querySelectorAll('.tab').forEach(b => b.onclick = () => show(b.dataset.tab));
+  show('project');
 }
 
 function sheet(title, body) {
@@ -187,6 +299,7 @@ function sheet(title, body) {
   s.innerHTML = `<div class="bar"><h2>${title}</h2><button type="button" id="close">Đóng</button></div>${body}`;
   if (!s.open) s.showModal();
   $('#close').onclick = () => s.close();
+  bindNames(s);
   return s;
 }
 const field = (label, name, value, extra = '') => `<label>${label}<input name="${name}" value="${esc(value)}" ${extra}></label>`;
@@ -204,12 +317,29 @@ function onSave(fn) {
 
 function projectSheet(old) {
   const p = old || {};
-  sheet(old ? 'Sửa dự án' : 'Dự án mới', `<form><label>Loại dự án<select name="role"><option value="gop">${ME} góp cho người khác</option><option value="chu"${p.role === 'chu' ? ' selected' : ''}>${ME} đứng chính (nhận góp)</option></select></label>${field('Tên dự án', 'name', p.name, 'required')}${field('Ngày dự án', 'date', old ? p.date : today(), 'type="date"')}${field('Vị trí', 'place', p.place)}${field('Link Google Maps (dán link ghim)', 'map', p.map, 'inputmode="url" autocapitalize="off" autocorrect="off" placeholder="https://maps.app.goo.gl/..."')}<div id="holder">${field('Người nhận tiền', 'holder', p.holder)}</div>${field('Tổng vốn cả nhóm (₫, gồm cả phần tôi)', 'groupTotal', money(p.groupTotal), 'inputmode="numeric"')}${note(p.note)}${actions(old)}</form>`);
+  sheet(old ? 'Sửa dự án' : 'Dự án mới', `<form><label>Loại dự án<select name="role"><option value="gop">${ME} góp cho người khác</option><option value="chu"${p.role === 'chu' ? ' selected' : ''}>${ME} đứng chính (nhận góp)</option><option value="tg"${p.role === 'tg' ? ' selected' : ''}>${ME} góp + gom vốn người khác góp chung cho người nhận</option></select></label>${field('Tên dự án', 'name', p.name, 'required')}${field('Ngày dự án', 'date', old ? p.date : today(), 'type="date"')}${field('Vị trí', 'place', p.place)}${field('Link Google Maps (dán link ghim)', 'map', p.map, 'inputmode="url" autocapitalize="off" autocorrect="off" placeholder="https://maps.app.goo.gl/..."')}<div id="holder">${field('Người nhận tiền', 'holder', p.holder)}</div>${field('Tổng vốn cả nhóm (₫, gồm cả phần tôi)', 'groupTotal', money(p.groupTotal), 'inputmode="numeric"')}<section class="partners"><h3>Chia lời cho người góp cùng</h3><p class="mute">Khai báo người nhận tiền của Thắng BL và % của họ khi dự án chia tiền. Phần còn lại Thắng BL giữ.</p><div id="prows"></div><button type="button" id="padd">＋ Thêm người</button><p id="pkeep" class="mute"></p><button type="button" id="pauto">Tính % theo số tiền đã góp</button></section>${note(p.note)}${actions(old)}</form>`);
+  const prow = (name = '', pct = '') => {
+    const d = document.createElement('div'); d.className = 'prow';
+    d.innerHTML = `<input class="pn" placeholder="Tên người" value="${esc(name)}"><input class="pp" inputmode="decimal" placeholder="%" value="${esc(pct)}"><button type="button" aria-label="Xóa người này">×</button>`;
+    d.querySelector('button').onclick = () => { d.remove(); keep(); };
+    d.querySelector('.pp').oninput = keep;
+    $('#prows').append(d); bindNames(d);
+  };
+  const readP = () => [...document.querySelectorAll('.prow')].map(d => ({ name: d.querySelector('.pn').value.trim(), pct: Number(String(d.querySelector('.pp').value).replace(',', '.')) || 0 })).filter(x => x.name || x.pct);
+  const keep = () => { const left = 100 - readP().reduce((n, x) => n + x.pct, 0); $('#pkeep').textContent = readP().length ? `${ME} giữ ${left.toLocaleString('vi-VN', { maximumFractionDigits: 2 })}%` + (left < 0 ? ' (tổng vượt 100%)' : '') : ''; $('#pkeep').style.color = left < 0 ? '#a8322a' : ''; };
+  (p.partners || []).forEach(x => prow(x.name, String(x.pct)));
+  keep();
+  $('#padd').onclick = () => { prow(); document.querySelector('.prow:last-child .pn').focus(); keep(); };
+  $('#pauto').onclick = async () => {
+    const es = old ? (await all('entries')).filter(e => e.projectId === p.id) : [], r = splitShares(es, 100000, { ...p, partners: [] });
+    if (!r.shares.length) return toast('Chưa có người góp cùng để tính');
+    $('#prows').innerHTML = ''; r.shares.forEach(x => prow(x.name, String(x.amount / 1000))); keep();
+  };
   const role = $('[name=role]'), showHolder = () => { $('#holder').hidden = role.value === 'chu'; };
   role.onchange = showHolder; showHolder();
   const g = $('[name=groupTotal]');
   g.oninput = () => { g.value = money(g.value); };
-  onSave(async f => { if (f.map.trim() && !/https:\/\//.test(f.map)) throw new Error('link bản đồ phải bắt đầu bằng https://'); if (f.role === 'chu') f.holder = ''; f.groupTotal = Number(f.groupTotal.replace(/\D/g, '')); const id = p.id || uid(); await write(s => s('projects').put({ ...p, ...f, id, updatedAt: Date.now() })); current = id; });
+  onSave(async f => { const partners = readP(); if (partners.some(x => !x.name || x.pct <= 0)) throw new Error('mỗi người cần có tên và % lớn hơn 0'); if (partners.reduce((n, x) => n + x.pct, 0) > 100) throw new Error('tổng % vượt 100'); f.partners = partners; if (f.map.trim() && !/https:\/\//.test(f.map)) throw new Error('link bản đồ phải bắt đầu bằng https://'); if (f.role === 'chu') f.holder = ''; f.groupTotal = Number(f.groupTotal.replace(/\D/g, '')); const id = p.id || uid(); await write(s => s('projects').put({ ...p, ...f, id, updatedAt: Date.now() })); current = id; });
   if (old) $('#del').onclick = async () => {
     if (!confirm('Xóa dự án cùng toàn bộ giao dịch và ảnh?')) return;
     const [es, is] = await Promise.all([all('entries'), all('images')]);
@@ -231,15 +361,24 @@ async function compress(file) {
   } finally { URL.revokeObjectURL(url); }
 }
 
-function entrySheet(p, old, existing = []) {
-  const owner = p.role === 'chu';
-  const e = old || { date: today(), type: owner ? 'nhan' : 'gop', holder: owner ? '' : p.holder };
+async function entrySheet(p, old, existing = []) {
+  const pe = (await all('entries')).filter(x => x.projectId === p.id && x.id !== old?.id);
+  const owner = pooled(p.role), main = p.role === 'chu';
+  const e = old || { date: today(), type: main ? 'nhan' : 'gop', holder: main ? '' : p.holder };
   let keep = [...existing], added = [], busy = false;
-  sheet(old ? 'Sửa giao dịch' : 'Giao dịch mới', `<form><label>Loại<select name="type">${owner || e.type === 'nhan' ? `<option value="nhan"${e.type === 'nhan' ? ' selected' : ''}>Người khác góp cho ${ME}</option>` : ''}<option value="gop"${(e.type || 'gop') === 'gop' ? ' selected' : ''}>${ME} góp vốn</option><option value="thu"${e.type === 'thu' ? ' selected' : ''}>Thu về (chia lãi, bán đất)</option><option value="hd"${e.type === 'hd' ? ' selected' : ''}>Hợp đồng</option></select></label><div id="hd">${field('Tên / số hợp đồng', 'title', e.title)}</div>${field('Số tiền (₫)', 'amount', e.amount ? e.amount.toLocaleString('vi-VN') : '', 'required inputmode="numeric"')}${field('Ngày', 'date', e.date, 'type="date" required')}${field('Người nhận / người chuyển', 'holder', e.holder)}${note(e.note)}<label>Ảnh chứng từ / hợp đồng (chọn được nhiều ảnh)<input type="file" id="files" accept="image/*" multiple></label><div class="thumbs" id="picked"></div>${actions(old)}</form>`);
+  sheet(old ? 'Sửa giao dịch' : 'Giao dịch mới', `<form><label>Loại<select name="type"><option value="nhan"${e.type === 'nhan' ? ' selected' : ''}>Người khác góp cho ${ME}, ${ME} chuyển tiếp</option><option value="gop"${(e.type || 'gop') === 'gop' ? ' selected' : ''}>${ME} góp vốn</option><option value="thu"${e.type === 'thu' ? ' selected' : ''}>Thu về (chia lãi, bán đất)</option><option value="hd"${e.type === 'hd' ? ' selected' : ''}>Hợp đồng</option></select></label><div id="hd">${field('Tên / số hợp đồng', 'title', e.title)}</div>${field('Số tiền (₫)', 'amount', e.amount ? e.amount.toLocaleString('vi-VN') : '', 'required inputmode="numeric"')}${field('Ngày', 'date', e.date, 'type="date" required')}${field('Người nhận / người chuyển', 'holder', e.holder)}<div id="split"><label class="chk"><input type="checkbox" name="split"${old ? (old.shares?.length ? ' checked' : '') : ' checked'}> Trích lại cho người góp cùng theo tỷ lệ</label><div id="splitprev" class="infotext"></div></div><div id="to">${field('Chuyển tiếp cho (người nhận cuối)', 'to', e.to ?? (old && p.role !== 'tg' ? '' : p.holder))}</div>${note(e.note)}<label>Ảnh chứng từ / hợp đồng (chọn được nhiều ảnh)<input type="file" id="files" accept="image/*" multiple></label><div class="thumbs" id="picked"></div>${actions(old)}</form>`);
   const amount = $('[name=amount]');
-  amount.oninput = () => { amount.value = money(amount.value); };
+  amount.oninput = () => { amount.value = money(amount.value); refreshSplit(); };
+  $('[name=split]').onchange = () => refreshSplit();
   const type = $('[name=type]');
-  const toggle = () => { const hd = type.value === 'hd'; $('#hd').hidden = !hd; amount.closest('label').hidden = hd; amount.required = !hd; };
+  const refreshSplit = () => {
+    const amt = Number(amount.value.replace(/\D/g, '')), box = $('#splitprev'), chk = $('[name=split]'), r = splitShares(pe, amt, p);
+    chk.disabled = !r.shares.length;
+    box.hidden = !chk.checked || !r.shares.length;
+    box.innerHTML = r.shares.length ? `<b>${ME}</b> giữ ${vnd(r.mine)} (${(r.myRatio * 100).toLocaleString('vi-VN', { maximumFractionDigits: 2 })}%)<br>` + r.shares.map(x => `${who(x.name, 'nhan')} nhận lại ${vnd(x.amount)} (${share(x.amount, amt)})`).join('<br>') : '';
+    if (!r.shares.length) $('#split label').lastChild.textContent = ' Chưa có người góp cùng để trích lại';
+  };
+  const toggle = () => { const hd = type.value === 'hd'; $('#hd').hidden = !hd; amount.closest('label').hidden = hd; amount.required = !hd; $('#to').hidden = type.value !== 'nhan'; $('#split').hidden = type.value !== 'thu'; refreshSplit(); };
   const holder = $('[name=holder]'), label = holder.closest('label').firstChild;
   const names = () => {
     const nhan = type.value === 'nhan';
@@ -247,8 +386,7 @@ function entrySheet(p, old, existing = []) {
     holder.required = nhan;
   };
   type.onchange = () => {
-    if (!old && owner) holder.value = '';
-    else if (!old) holder.value = p.holder || '';
+    if (!old) holder.value = type.value === 'nhan' || main ? '' : p.holder || '';
     toggle(); names();
   };
   toggle(); names();
@@ -272,7 +410,8 @@ function entrySheet(p, old, existing = []) {
   onSave(async f => {
     if (busy) throw new Error('ảnh đang xử lý');
     const id = e.id || uid();
-    const row = { id, type: f.type, projectId: p.id, title: f.title, amount: f.type === 'hd' ? 0 : Number(f.amount.replace(/\D/g, '')), date: f.date, holder: f.holder, note: f.note, updatedAt: Date.now() };
+    const row = { id, type: f.type, projectId: p.id, title: f.title, amount: f.type === 'hd' ? 0 : Number(f.amount.replace(/\D/g, '')), date: f.date, holder: f.holder, to: f.type === 'nhan' ? f.to : '', note: f.note, updatedAt: Date.now() };
+    if (f.type === 'thu' && f.split) { const r = splitShares(pe, row.amount, p); if (r.shares.length) row.shares = r.shares; }
     await write(s => {
       s('entries').put(row);
       existing.filter(i => !keep.includes(i)).forEach(i => s('images').delete(i.id));
@@ -364,15 +503,15 @@ function viewer(list, n) {
 
 const toBase64 = i => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.readAsDataURL(new Blob([i.data])); });
 async function makeBackup() {
-  const [projects, entries, images] = await Promise.all(STORES.map(all));
-  const parts = [`{"app":"sodat","version":1,"projects":${JSON.stringify(projects)},"entries":${JSON.stringify(entries)},"images":[`];
+  const [projects, entries, images, names] = await Promise.all(STORES.map(all));
+  const parts = [`{"app":"sodat","version":1,"projects":${JSON.stringify(projects)},"entries":${JSON.stringify(entries)},"names":${JSON.stringify(names)},"images":[`];
   for (const [n, i] of images.entries()) parts.push((n ? ',' : '') + JSON.stringify({ ...i, data: await toBase64(i) }));
   parts.push(']}');
   return new File(parts, `so-dat-${today()}.json`, { type: 'application/json' });
 }
 
 async function makeZipBackup() {
-  const [projects, entries, images] = await Promise.all(STORES.map(all));
+  const [projects, entries, images, names] = await Promise.all(STORES.map(all));
   const safe = t => String(t || '').replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').replace(/^\.+/, '').slice(0, 40).trim() || 'du-an';
   const files = [], list = images.map((i, n) => {
     const e = entries.find(x => x.id === i.entryId), p = projects.find(x => x.id === e?.projectId || infos(x).some(t => t.id === i.entryId));
@@ -380,7 +519,7 @@ async function makeZipBackup() {
     files.push({ name, data: i.data });
     return { id: i.id, entryId: i.entryId, type: i.type, file: name };
   });
-  const json = JSON.stringify({ app: 'sodat', version: 1, projects, entries, images: list });
+  const json = JSON.stringify({ app: 'sodat', version: 1, projects, entries, names, images: list });
   files.unshift({ name: 'data.json', data: new TextEncoder().encode(json) });
   return new File(makeZip(files), `so-dat-${today()}.zip`, { type: 'application/zip' });
 }
@@ -392,6 +531,7 @@ async function readBackup(file) {
   if (zip && !zip.has('data.json')) throw new Error('ZIP không có data.json');
   const d = JSON.parse(new TextDecoder().decode(zip ? zip.get('data.json') : buf));
   if (!Array.isArray(d.images)) throw new Error('không phải file sao lưu Sổ Đất');
+  d.names = Array.isArray(d.names) ? d.names.filter(n => n && typeof n.id === 'string' && typeof n.name === 'string') : [];
   d.images = d.images.map(({ file: name, data, ...i }) => {
     const raw = zip ? zip.get(name) : Uint8Array.from(atob(data), c => c.charCodeAt(0)).buffer;
     if (!raw) throw new Error('thiếu ảnh trong file sao lưu');
@@ -404,12 +544,13 @@ async function restore(file, replace) {
   const d = await readBackup(file);
   if (d.app !== 'sodat' || !STORES.every(s => Array.isArray(d[s]) && d[s].every(r => typeof r.id === 'string'))) throw new Error('không phải file sao lưu Sổ Đất');
   if (!d.entries.every(e => Number.isFinite(e.amount) && typeof e.date === 'string')) throw new Error('dữ liệu lần góp bị hỏng');
-  const mineProjects = await all('projects');
+  const mineProjects = await all('projects'), haveNames = new Set((await all('names')).map(n => nameKey(n.name)));
   const mine = new Map([...mineProjects, ...await all('entries')].map(r => [r.id, r.updatedAt]));
   await write(s => {
     if (replace) STORES.forEach(n => s(n).clear());
     // Gộp: bản sửa mới hơn được giữ; ảnh đi theo lần góp được cập nhật
     const newer = r => replace || !mine.has(r.id) || r.updatedAt > mine.get(r.id);
+    d.names.forEach(n => { if (replace || !haveNames.has(nameKey(n.name))) s('names').put(n); });
     const changed = new Set();
     const taken = d.projects.filter(newer);
     taken.forEach(r => { s('projects').put(r); infos(r).forEach(x => x.id && changed.add(x.id)); });
