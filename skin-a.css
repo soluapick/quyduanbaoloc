@@ -1,0 +1,108 @@
+/* Giao diện A: Giấy mịn. Phẳng, viền mảnh, không đổ khối.
+   Chỉ có hiệu lực khi <html data-skin="a">. Xóa data-skin hoặc chọn "Cũ" trong Sao lưu để về giao diện trước. */
+html[data-skin="a"]{
+  --bg:#F4F6F1;--card:#FFFFFF;--ink:#24312A;--mute:#6A7A70;--g:#2F5B45;--g2:#2F5B45;--gold:#2F5B45;--num:#2F5B45;
+  --line:#E2E7DD;--soft:#EEF2EA;--field:#FFFFFF;--title:#24312A;--serif:-apple-system,system-ui,"Segoe UI",sans-serif;
+  --a-sunk:#F4F6F1;--a-btn:#FFFFFF;--a-btnline:#D9DFD4;--a-btnfg:#2F5B45;--a-chip:#F5EDD6;--a-chipfg:#7A5E1E;
+  --a-blue:#2E5FA3;--a-plum:#8A3A66;--a-pos:#2A7A4F;
+}
+@media(prefers-color-scheme:dark){
+  html[data-skin="a"]{
+    --bg:#121A17;--card:#1A2420;--ink:#E6EDE8;--mute:#8FA69A;--g:#3F7A5C;--g2:#3F7A5C;--gold:#E9C97A;--num:#E9C97A;
+    --line:#26332D;--soft:#22302A;--field:#141B18;--title:#E6EDE8;
+    --a-sunk:#141B18;--a-btn:#1A2420;--a-btnline:#33443B;--a-btnfg:#B9D4C5;--a-chip:#2B2616;--a-chipfg:#E9C97A;
+    --a-blue:#8DB4EA;--a-plum:#E39BC2;--a-pos:#7FC4A0;
+  }
+}
+/* bỏ toàn bộ đổ khối, bóng, vệt sáng */
+html[data-skin="a"] *:not(#fab):not(#toast){box-shadow:none!important;text-shadow:none!important}
+html[data-skin="a"] *::after,html[data-skin="a"] *::before{box-shadow:none!important}
+html[data-skin="a"] .facts span::after,html[data-skin="a"] .tiles span::after,html[data-skin="a"] #sheet>.bar h2::after{display:none!important}
+html[data-skin="a"] body{background:var(--bg);color:var(--ink)}
+
+/* đầu trang */
+html[data-skin="a"] header{background:var(--card);color:var(--ink);border-bottom:1px solid var(--line);border-radius:0 0 22px 22px}
+html[data-skin="a"] header h1{color:var(--ink);font-weight:700}
+html[data-skin="a"] header .total{color:var(--g);font-family:var(--serif);letter-spacing:-.02em}
+html[data-skin="a"] header small,html[data-skin="a"] header p{color:var(--mute);opacity:1}
+html[data-skin="a"] header p b{color:var(--ink)}
+html[data-skin="a"] header .who{color:var(--a-blue)}html[data-skin="a"] header .who.nhan{color:var(--a-plum)}
+html[data-skin="a"] .who{color:var(--a-blue)}html[data-skin="a"] .who.nhan{color:var(--a-plum)}
+html[data-skin="a"] .money{color:var(--g);font-family:var(--serif)}
+html[data-skin="a"] header .money{color:var(--g)}
+
+/* nút */
+html[data-skin="a"] button:not(#fab):not(.primary):not(.danger):not(.ghead):not(.row):not(.chip):not(.maplink):not(.sug):not(.tab){background:var(--a-btn)!important;background-image:none!important;border:1px solid var(--a-btnline);color:var(--a-btnfg)!important}
+html[data-skin="a"] .primary{background:var(--g)!important;background-image:none!important;color:#fff!important;border:1px solid var(--g)}
+html[data-skin="a"] .danger{background:transparent!important;border:1px solid #D9A8A2;color:#B0382E!important}
+html[data-skin="a"] #fab{background:var(--g)!important;background-image:none!important;color:#fff!important;box-shadow:0 6px 16px #2F5B4540!important}
+
+/* ô tổng */
+html[data-skin="a"] .tiles>div{background:var(--a-sunk);border:1px solid var(--line);padding:10px 12px;border-radius:16px}
+html[data-skin="a"] .tiles span{background:none!important;color:var(--mute);font-size:12px;font-weight:500;padding:0;margin:0 0 4px;text-align:left;border-radius:0;white-space:normal}
+html[data-skin="a"] .tiles b{text-align:left;font:600 17px var(--serif);color:var(--ink);white-space:nowrap}
+html[data-skin="a"] .tclick span{text-decoration:none}
+html[data-skin="a"] .cap b{color:var(--ink);font-family:var(--serif)}
+
+/* thẻ dự án */
+html[data-skin="a"] .card{background:var(--card);border:1px solid var(--line);border-radius:18px}
+html[data-skin="a"] .tap .title{margin:0 0 6px;padding:0;background:none;border-radius:0;overflow:visible;align-items:flex-start;isolation:auto}
+html[data-skin="a"] .tap .title::before{display:none}
+html[data-skin="a"] .tap .title h3{color:var(--ink);font-size:18px;text-shadow:none}
+html[data-skin="a"] .tap .title time{background:none!important;color:var(--mute);font-weight:500;padding:0}
+html[data-skin="a"] .tap .title+p{margin-top:0}
+html[data-skin="a"] .tag{background:var(--a-chip);color:var(--a-chipfg);font-weight:600}
+html[data-skin="a"] .facts>div{background:var(--a-sunk);border:1px solid var(--line);border-radius:12px;padding:0}
+html[data-skin="a"] .facts span{background:none!important;color:var(--mute);font-weight:500;font-size:12px;padding:6px 6px 0;text-shadow:none}
+html[data-skin="a"] .tap.chu .facts span{background:none!important}
+html[data-skin="a"] .facts b{font:600 15px var(--serif);color:var(--ink);padding:2px 6px 8px}
+
+/* nhãn */
+html[data-skin="a"] .chip,html[data-skin="a"] .chips .maplink,html[data-skin="a"] header .chips .chip,html[data-skin="a"] header .chips .maplink{background:var(--a-chip)!important;background-image:none!important;color:var(--a-chipfg)!important;border:0;font-weight:600}
+html[data-skin="a"] .chips .maplink>span:not(.place){color:var(--a-chipfg)}
+html[data-skin="a"] header .chips .chip.add{background:none!important;border:1px dashed var(--a-btnline);color:var(--mute)!important}
+html[data-skin="a"] .kind,html[data-skin="a"] .entry .kind{background:var(--a-chip)!important;color:var(--a-chipfg)!important;font-weight:600}
+
+/* nhóm giao dịch */
+html[data-skin="a"] .ghead{background:var(--card)!important;background-image:none!important;color:var(--ink)!important;border:1px solid var(--line);border-radius:16px}
+html[data-skin="a"] .ghead .gtitle{color:var(--ink);font-family:inherit;font-weight:700}
+html[data-skin="a"] .ghead .gtitle small,html[data-skin="a"] .ghead small{color:var(--mute)!important;opacity:1}
+html[data-skin="a"] .ghead .gsum,html[data-skin="a"] .ghead .money{color:var(--g)!important}
+html[data-skin="a"] .ghead .gsum{border-color:var(--line)}
+html[data-skin="a"] .ghead .chev{color:var(--mute)}
+html[data-skin="a"] .group.open{background:none;border-radius:0}
+html[data-skin="a"] .group.open>.ghead{border-radius:16px}
+html[data-skin="a"] .group .gin>*{margin-left:0;margin-right:0}
+html[data-skin="a"] .group .gin>:first-child{margin-top:10px}
+html[data-skin="a"] .group .gin>:last-child{margin-bottom:4px}
+
+/* thẻ giao dịch */
+html[data-skin="a"] .card.entry{padding:14px;border:1px solid var(--line);border-left:1px solid var(--line);border-radius:16px;background:var(--card)!important;background-image:none!important}
+html[data-skin="a"] .entry>.bar{margin:0 0 4px;padding:0;background:none;border-radius:0;overflow:visible;isolation:auto}
+html[data-skin="a"] .entry>.bar::before{display:none}
+html[data-skin="a"] .entry>.bar .mute{color:var(--mute);font-weight:500}
+html[data-skin="a"] .entry>.bar button{background:none!important;border:0!important;color:var(--g)!important;padding:4px 8px}
+html[data-skin="a"] .entry .money{color:var(--g)}
+html[data-skin="a"] .entry .roles{color:var(--ink)}
+html[data-skin="a"] .splitlist>div,html[data-skin="a"] .splitlist>div:first-child{background:var(--a-sunk);border:1px solid var(--line)}
+html[data-skin="a"] .plist li:not(.ph){background:var(--a-sunk);border-color:var(--line)}
+html[data-skin="a"] .plist li>b{color:var(--a-pos)}
+
+/* form, bảng trượt */
+html[data-skin="a"] #sheet>.bar{background:var(--card);color:var(--ink);border-bottom:1px solid var(--line)}
+html[data-skin="a"] #sheet>.bar h2{color:var(--g);font-size:20px}
+html[data-skin="a"] #sheet>.bar button{background:var(--a-btn)!important;color:var(--a-btnfg)!important;border:1px solid var(--a-btnline)}
+html[data-skin="a"] input,html[data-skin="a"] textarea,html[data-skin="a"] select{background:var(--field);border:1px solid var(--a-btnline);border-radius:12px;box-shadow:none}
+html[data-skin="a"] label{color:var(--mute);font-weight:500}
+html[data-skin="a"] form label,html[data-skin="a"] form h3{color:var(--ink)}
+html[data-skin="a"] .prow,html[data-skin="a"] #sheet .row{background:var(--card)!important;border:1px solid var(--line);border-radius:14px;color:var(--ink)}
+html[data-skin="a"] .pdet{background:var(--a-sunk)}
+html[data-skin="a"] .meter i{background:var(--g)}
+html[data-skin="a"] .suggest .chip{background:var(--a-chip)!important;color:var(--a-chipfg)!important}
+html[data-skin="a"] .dact #dclose{background:var(--a-btn)!important;color:var(--a-btnfg)!important;border:1px solid var(--a-btnline)}
+html[data-skin="a"] #sheet h2{color:var(--g)}
+html[data-skin="a"] .tab{background:var(--a-btn)!important;border:1px solid var(--a-btnline);color:var(--a-btnfg)!important}
+html[data-skin="a"] .tab.on,html[data-skin="a"] .tab[aria-selected="true"]{background:var(--g)!important;color:#fff!important;border-color:var(--g)}
+html[data-skin="a"] .tiles span,html[data-skin="a"] .facts span{text-align:left!important;display:block}
+html[data-skin="a"] .facts b{text-align:left}
+html[data-skin="a"] h1,html[data-skin="a"] h2,html[data-skin="a"] h3{font-family:-apple-system,system-ui,"Segoe UI",sans-serif!important}

@@ -1,3 +1,11 @@
+// Giao diện: 'a' (Giấy mịn, mặc định) hoặc 'old' (như trước)
+function applySkin(v){
+  try { if (v) localStorage.setItem('skin', v); v = localStorage.getItem('skin') || 'a'; } catch { v = v || 'a'; }
+  if (v === 'old') delete document.documentElement.dataset.skin; else document.documentElement.dataset.skin = 'a';
+  const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = v === 'old' ? '#1f4d3a' : '#F4F6F1';
+  return v;
+}
+applySkin();
 // Đóng form có hiệu ứng trượt xuống rồi mới đóng thật
 (() => {
   const nativeClose = HTMLDialogElement.prototype.close;
@@ -684,7 +692,8 @@ async function restore(file, replace) {
 }
 
 function backupSheet() {
-  sheet('Sao lưu & khôi phục', `<form><p class="mute">File sao lưu (ZIP hoặc JSON) gồm dự án, các khoản góp, thu về và ảnh chứng từ. File không được mã hóa, hãy cất ở nơi riêng tư.</p><button type="button" class="primary" id="makezip">Tạo file ZIP (ảnh riêng từng file)</button><button type="button" id="make">Tạo file JSON</button><button type="button" class="primary" id="save" hidden>Lưu file vào máy</button><label>Nhập từ file ZIP hoặc JSON<input type="file" id="import" accept=".zip,.json,application/zip,application/json"></label><button type="button" id="merge">Gộp với dữ liệu hiện có</button><button type="button" class="danger" id="replace">Ghi đè toàn bộ</button></form>`);
+  sheet('Sao lưu & khôi phục', `<form><p class="mute">File sao lưu (ZIP hoặc JSON) gồm dự án, các khoản góp, thu về và ảnh chứng từ. File không được mã hóa, hãy cất ở nơi riêng tư.</p><button type="button" class="primary" id="makezip">Tạo file ZIP (ảnh riêng từng file)</button><button type="button" id="make">Tạo file JSON</button><button type="button" class="primary" id="save" hidden>Lưu file vào máy</button><label>Nhập từ file ZIP hoặc JSON<input type="file" id="import" accept=".zip,.json,application/zip,application/json"></label><button type="button" id="merge">Gộp với dữ liệu hiện có</button><button type="button" class="danger" id="replace">Ghi đè toàn bộ</button><label>Giao diện<select id="skin"><option value="a">Mới (Giấy mịn)</option><option value="old">Cũ (nổi khối)</option></select></label></form>`);
+  $('#skin').value = applySkin(); $('#skin').onchange = e => applySkin(e.target.value);
   $('#sheet form').onsubmit = e => e.preventDefault();
   let backup;
   const create = fn => async () => {
