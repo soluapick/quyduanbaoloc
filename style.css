@@ -414,3 +414,73 @@ div.row{display:flex;justify-content:space-between;align-items:flex-start;gap:12
 .suggest{gap:6px}
 .suggest .chip{font:600 13.5px/18px system-ui;padding:4px 11px;white-space:nowrap;box-shadow:inset 0 1px 0 #fff8,0 2px 0 #a57a30;max-width:none}
 .suggest:not([hidden]){padding:2px 0 6px}
+
+/* người: bấm để mở danh sách dự án */
+.phead{display:block;width:100%;text-align:left;background:none;border:0;padding:0;font:inherit;color:inherit;box-shadow:none;cursor:pointer}
+.phead .sumline{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.phead .chev{display:inline-block;font-style:normal;transition:transform .3s;margin-left:4px}.phead.open .chev{transform:rotate(90deg)}
+.pbody{margin-top:10px}.pbody[hidden]{display:none}
+
+/* chữ sang hơn (giao diện cũ): nhãn ô tổng dạng chữ vàng mảnh, có đường kẻ, bỏ nền vàng và gạch chân */
+html:not([data-skin="a"]) .tiles>div{padding:11px 10px 12px}
+html:not([data-skin="a"]) .tiles span{background:none;box-shadow:none;color:#e6cb8b;font-weight:600;font-size:12.5px;letter-spacing:.04em;padding:0 0 7px;margin:0 0 8px;border-radius:0;min-height:0;position:relative;text-shadow:0 1px 1px #0005}
+html:not([data-skin="a"]) .tiles span::after{content:"";position:absolute;left:12%;right:12%;bottom:0;top:auto;height:1px;background:linear-gradient(90deg,transparent,#e6cb8b99,transparent);transform:none;animation:none!important}
+html:not([data-skin="a"]) .tclick span{text-decoration:none}
+html:not([data-skin="a"]) .tiles b{font-size:20px;font-weight:600;letter-spacing:.01em;color:#fffaf0;text-shadow:0 1px 2px #0005}
+html:not([data-skin="a"]) header .cap{letter-spacing:.02em;color:#ffffffc7}
+html:not([data-skin="a"]) header .cap b{font-weight:600;letter-spacing:.01em}
+html:not([data-skin="a"]) header small:not(.cap){letter-spacing:.03em;font-size:13px}
+
+/* màu phân biệt các dòng chú thích đầu trang (nền tối) */
+.cap .k1 b{color:#ffb86b}.cap .k2 b{color:#8fe3b0}.cap .k3{color:#ffffffb8}.cap .k3b{color:#ffe09a}
+.cap .k1 b,.cap .k2 b{font:700 15px var(--serif)}
+header>small:first-of-type{color:#cfe3d6}
+
+/* thẻ từng người trong Chi tiết */
+.pcard{margin:0 0 12px;padding:14px 14px 8px;border-radius:18px;background:var(--card);border:1px solid var(--line,#0001)}
+.pc1{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.pcname{font-size:17px;font-weight:700;min-width:0;overflow-wrap:anywhere}
+.pc1 .money{font-size:19px;white-space:nowrap}
+.pc2{display:flex;align-items:center;gap:10px;margin:8px 0 6px}
+.pcshare{flex:none;font-size:12px;font-weight:700;letter-spacing:.03em;padding:2px 9px;border-radius:999px;background:color-mix(in srgb,var(--gold) 20%,transparent);color:var(--ink)}
+.pc2 .meter{flex:1;margin:0;height:5px}
+.pcl{list-style:none;margin:6px 0 0;padding:0}
+.pcl li{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--line,#0001);font-size:14px;color:var(--mute)}
+.pcl li:first-child{border-top:1px dashed var(--line,#0002)}
+.pcl li>span{min-width:0;overflow-wrap:anywhere;position:relative;padding-left:14px}
+.pcl li>span::before{content:"";position:absolute;left:0;top:.55em;width:6px;height:6px;border-radius:50%;background:var(--gold)}
+.pcl li b{white-space:nowrap;color:var(--ink);font-weight:600;font-size:14.5px}
+
+/* nhãn nhóm giao dịch: bố cục 2 tầng, viên "N khoản", nút mũi tên tròn */
+.ghead{display:grid!important;grid-template-columns:1fr auto;grid-template-areas:"t c" "s s";gap:8px 10px;padding:13px 14px 12px}
+.ghead .gtitle{grid-area:t;flex-direction:row;align-items:center;flex-wrap:wrap;gap:4px 10px;font-size:17px;letter-spacing:.01em}
+.ghead .gtitle small{font:600 11.5px system-ui;letter-spacing:.05em;padding:2px 10px;border-radius:999px;background:#ffffff24;opacity:1;white-space:nowrap}
+.ghead .chev{grid-area:c;display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:#ffffff22;font-size:18px;line-height:1;padding-bottom:2px}
+.ghead .gsum{grid-area:s;margin:0;flex-direction:row;justify-content:space-between;align-items:baseline;gap:10px;padding-top:9px;border-top:0;background:linear-gradient(90deg,transparent,#ffffff40 20%,#ffffff40 80%,transparent) top/100% 1px no-repeat}
+.ghead .gsum small{order:2;text-align:right;font-size:12.5px;opacity:.9}
+.ghead .gsum .money{font-size:21px;letter-spacing:.01em}
+
+/* tiêu đề đen cho từng mục trong bảng tên người */
+.pv{margin:16px 0 8px}
+.pv>.sumline{align-items:center;border:0;padding:11px 14px;margin:0 0 8px;border-radius:14px;background:linear-gradient(135deg,#1b1f1d,#2c3430);color:#f4efe2;box-shadow:0 3px 8px #0003}
+.pv>.sumline>span{font:700 15px var(--serif);letter-spacing:.04em;text-transform:none;color:#f4efe2}
+.pv>.sumline .money{color:#ffe09a;font-size:18px}
+.pv-got>.sumline{background:linear-gradient(135deg,#6b4309,#b07f2c)}
+.pv-gave>.sumline{background:linear-gradient(135deg,#12352a,#2f7156)}
+.pv-paid>.sumline{background:linear-gradient(135deg,#4a1430,#9a3a68)}
+.pv-back>.sumline{background:linear-gradient(135deg,#0d3156,#2a6ca8)}
+
+/* giao dịch bên trong: cùng màu và kiểu nhãn với nhóm bên ngoài */
+.group.g-gop .entry{--c1:#12352a;--c2:#2f7156}.group.g-nhan .entry{--c1:#5a3708;--c2:#b07f2c}.group.g-thu .entry{--c1:#0d3156;--c2:#2a6ca8}.group.g-hd .entry{--c1:#4a1430;--c2:#9a3a68}
+.group .entry>.bar{background:linear-gradient(90deg,var(--c1),var(--c2))}
+.group .entry .kind{background:#ffffff24;color:#fff;font:700 11.5px system-ui;letter-spacing:.05em;padding:2px 10px;border-radius:999px;box-shadow:none;text-shadow:none}
+.group .entry>.bar .mute{font-weight:600;letter-spacing:.02em;opacity:.92}
+.group .entry .money{color:var(--c2)}
+.pitem[data-eid]{cursor:pointer;-webkit-tap-highlight-color:transparent}.pitem[data-eid]:active{opacity:.8}
+
+/* viền dự án và giao dịch cùng màu với tiêu đề mục (bảng tên người) */
+.pv-got{--pc:#b07f2c}.pv-gave{--pc:#2f7156}.pv-paid{--pc:#9a3a68}.pv-back{--pc:#2a6ca8}
+.pv .prow{border:2px solid var(--pc)!important}
+.pv .pdet .pitem{border-left:4px solid var(--pc)}
+.pv .pdet{border-radius:0 0 14px 14px}
+.pv .pdet .pitem{margin:10px 0;padding:8px 12px;border:1.5px solid var(--pc);border-left-width:4px;border-radius:12px}

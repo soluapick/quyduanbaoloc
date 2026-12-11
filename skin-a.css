@@ -106,3 +106,53 @@ html[data-skin="a"] .tab.on,html[data-skin="a"] .tab[aria-selected="true"]{backg
 html[data-skin="a"] .tiles span,html[data-skin="a"] .facts span{text-align:left!important;display:block}
 html[data-skin="a"] .facts b{text-align:left}
 html[data-skin="a"] h1,html[data-skin="a"] h2,html[data-skin="a"] h3{font-family:-apple-system,system-ui,"Segoe UI",sans-serif!important}
+html[data-skin="a"] .phead{background:none!important;border:0!important;color:var(--ink)!important}
+html[data-skin="a"] .tiles span{letter-spacing:.02em}
+html[data-skin="a"] .tiles b{font-weight:600;font-size:18px;letter-spacing:.01em}
+html[data-skin="a"] .tclick span{text-decoration:none}
+html[data-skin="a"] .cap .k1 b{color:#B86A12}
+html[data-skin="a"] .cap .k2 b{color:#2A7A4F}
+html[data-skin="a"] .cap .k3{color:var(--mute)}
+html[data-skin="a"] .cap .k3b{color:#7A5E1E}
+html[data-skin="a"] header>small:first-of-type{color:var(--mute)}
+@media(prefers-color-scheme:dark){
+  html[data-skin="a"] .cap .k1 b{color:#F2B26B}
+  html[data-skin="a"] .cap .k2 b{color:#7FC4A0}
+  html[data-skin="a"] .cap .k3b{color:#E9C97A}
+}
+html[data-skin="a"] .pcard{border-color:var(--line);background:var(--card)}
+html[data-skin="a"] .pcshare{background:var(--a-chip);color:var(--a-chipfg)}
+html[data-skin="a"] .pcl li>span::before{background:var(--g)}
+html[data-skin="a"] .pcl li b{color:var(--g)}
+
+/* nhãn nhóm giao dịch (A): thẻ trắng, vạch màu theo loại, viên N khoản */
+html[data-skin="a"] .g-gop{--ac:#2F5B45}html[data-skin="a"] .g-nhan{--ac:#B8892E}html[data-skin="a"] .g-thu{--ac:#2E5FA3}html[data-skin="a"] .g-hd{--ac:#8A3A66}
+html[data-skin="a"] .ghead{border-left:4px solid var(--ac,var(--g))!important;padding:13px 14px 12px 14px}
+html[data-skin="a"] .ghead .gtitle{font-size:16.5px;font-weight:700}
+html[data-skin="a"] .ghead .gtitle small{background:color-mix(in srgb,var(--ac,var(--g)) 13%,transparent)!important;color:var(--ac,var(--g))!important;opacity:1}
+html[data-skin="a"] .ghead .chev{background:var(--a-sunk);color:var(--ac,var(--g));border:1px solid var(--line)}
+html[data-skin="a"] .ghead .gsum{background:none;border-top:1px solid var(--line)}
+html[data-skin="a"] .ghead .gsum .money{color:var(--ac,var(--g))!important;font-size:20px}
+html[data-skin="a"] .ghead .gsum small{color:var(--mute)!important}
+html[data-skin="a"] .pv>.sumline{background:#1F2A24;box-shadow:none!important;border-radius:12px}
+html[data-skin="a"] .pv>.sumline>span{font-family:var(--serif);font-size:14.5px}
+html[data-skin="a"] .pv>.sumline .money{color:#E9C97A!important;font-size:17px}
+@media(prefers-color-scheme:dark){html[data-skin="a"] .pv>.sumline{background:#0C1210;border:1px solid var(--line)}}
+html[data-skin="a"] .pv-got>.sumline{background:#B8892E!important}
+html[data-skin="a"] .pv-gave>.sumline{background:#2F5B45!important}
+html[data-skin="a"] .pv-paid>.sumline{background:#8A3A66!important}
+html[data-skin="a"] .pv-back>.sumline{background:#2E5FA3!important}
+html[data-skin="a"] .pv>.sumline .money,html[data-skin="a"] .pv>.sumline>span{color:#fff!important}
+
+/* giao dịch bên trong (A): vạch và nhãn cùng màu với nhóm bên ngoài */
+html[data-skin="a"] .group.g-gop .entry{--ac:#2F5B45}html[data-skin="a"] .group.g-nhan .entry{--ac:#B8892E}html[data-skin="a"] .group.g-thu .entry{--ac:#2E5FA3}html[data-skin="a"] .group.g-hd .entry{--ac:#8A3A66}
+html[data-skin="a"] .group .card.entry{border-left:4px solid var(--ac,var(--g))}
+html[data-skin="a"] .group .entry>.bar{background:none!important}
+html[data-skin="a"] .group .entry .kind{background:color-mix(in srgb,var(--ac,var(--g)) 13%,transparent)!important;color:var(--ac,var(--g))!important;letter-spacing:.05em;font-size:11.5px}
+html[data-skin="a"] .group .entry>.bar button{color:var(--ac,var(--g))!important;border:1px solid var(--line)!important;background:var(--a-sunk)!important;border-radius:999px;padding:3px 12px}
+html[data-skin="a"] .group .entry .money{color:var(--ac,var(--g))}
+html[data-skin="a"] .group .entry>.bar{flex:0 0 100%!important;margin:0 0 6px!important;padding:0!important;width:100%;box-sizing:border-box}
+html[data-skin="a"] .pv-got{--pc:#B8892E}html[data-skin="a"] .pv-gave{--pc:#2F5B45}html[data-skin="a"] .pv-paid{--pc:#8A3A66}html[data-skin="a"] .pv-back{--pc:#2E5FA3}
+html[data-skin="a"] .pv .prow{border:1.5px solid var(--pc)!important}
+html[data-skin="a"] .pv .pdet .pitem{border-left:4px solid var(--pc)}
+html[data-skin="a"] .pv .pdet .pitem{border:1.5px solid var(--pc);border-left-width:4px;border-radius:12px;background:var(--card)}

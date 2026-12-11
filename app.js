@@ -155,12 +155,13 @@ function nameSheet(editing = null) {
   document.querySelectorAll('#sheet .names [data-id]').forEach(b => b.onclick = () => personView(b.dataset.id));
 }
 async function personView(id, byName) {
+  curOrigin = () => personView(id, byName);
   await loadNames();
   const n = id ? nameBook.find(x => x.id === id) : nameBook.find(x => nameKey(x.name) === nameKey(byName)) || { name: byName, note: '' };
   if (!n || !n.name) return nameSheet();
   const [ps, es] = await Promise.all([all('projects'), all('entries')]);
   const x = peopleStats(ps, es).find(q => nameKey(q.label) === nameKey(n.name)) || { got: 0, gave: 0, back: 0, paid: 0, by: { got: new Map(), gave: new Map(), back: new Map(), paid: new Map() } };
-  const blk = (f, title) => `<section class="pblk"><div class="sumline"><span>${title}</span><b class="money">${vnd(x[f])}</b></div>${[...x.by[f]].map(([pn, v]) => projRow(x, f, pn, v, es)).join('') || '<p class="mute">Chưa có.</p>'}</section>`;
+  const blk = (f, title) => `<section class="pblk pv pv-${f}"><div class="sumline"><span>${title}</span><b class="money">${vnd(x[f])}</b></div>${[...x.by[f]].map(([pn, v]) => projRow(x, f, pn, v, es)).join('') || '<p class="mute">Chưa có.</p>'}</section>`;
   sheet(n.name, `<p class="mute">${esc(n.note)}</p>${blk('got', 'Đã nhận vốn')}${blk('gave', 'Đã chi (góp) vốn')}${blk('paid', 'Đã được trích lại')}${blk('back', 'Đã chuyển lại')}<div class="dact">${n.id ? '<button type="button" id="pe">Sửa tên</button>' : '<button type="button" id="padd2">Lưu vào sổ tên</button>'}<button type="button" class="primary" id="pb">${id ? '‹ Về sổ tên' : 'Đóng'}</button></div>`);
   document.querySelectorAll('#sheet .prow').forEach(b => b.onclick = () => { const d = b.nextElementSibling, o = d.hidden; d.hidden = !o; b.setAttribute('aria-expanded', o); b.classList.toggle('open', o); });
   $('#sheet').classList.add('detail');
@@ -240,7 +241,7 @@ const stats = (es, p) => {
   const passed = es.reduce((n, e) => n + passedOn(e), 0);
   const tile = (label, value) => `<div><span>${label}</span><b>${value}</b></div>`;
   const rows = p && people.size ? `<ul class="people">${[...people].map(([n, v]) => `<li>${who(n)}<b>${vnd(v)}</b><i>${share(v, group)}</i></li>`).join('')}</ul>` : '';
-  return `<div class="tiles">${owner || got ? `<div class="tclick" data-stat="gave" data-pid="${p ? esc(p.id) : ''}" role="button" tabindex="0"><span>Cổ đông F2 góp ›</span><b>${vnd(got)}</b></div>` : ''}${p ? tile('Đã thu về (phần tôi)', vnd(back)) : `<div class="tclick" id="recov" role="button" tabindex="0"><span>Đã thu về (phần tôi) ›</span><b>${vnd(back)}</b></div>`}${passed ? `<div class="tclick" data-stat="paid" data-pid="${p ? esc(p.id) : ''}" role="button" tabindex="0"><span>Đã trích lại cho người khác ›</span><b>${vnd(passed)}</b></div>` : ''}${p ? `<div class="tclick" data-stat="net" data-pid="${p ? esc(p.id) : ''}" role="button" tabindex="0"><span>${back > out ? 'Lời' : 'Số dư'} ›</span><b>${back > out ? signed(back - out) : vnd(out - back)}</b></div>` : ''}${p?.partners?.length ? tile('Tỷ lệ chia lời của tôi', (100 - p.partners.reduce((n, x) => n + x.pct, 0)).toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + '%') : ''}${p ? tile('Vốn cả nhóm', group ? vnd(group) : 'chưa nhập') + tile('Tỷ lệ của tôi', share(out, group)) : ''}</div>` + rows;
+  return `<div class="tiles">${owner || got ? `<div class="tclick" data-stat="gave" data-pid="${p ? esc(p.id) : ''}" role="button" tabindex="0"><span>Cổ đông F2 góp ›</span><b>${vnd(got)}</b></div>` : ''}${p ? tile('Đã thu về (phần tôi)', vnd(back)) : `<div class="tclick" id="recov" role="button" tabindex="0"><span>Đã thu về (phần tôi) ›</span><b>${vnd(back)}</b></div>`}${passed ? `<div class="tclick" data-stat="paid" data-pid="${p ? esc(p.id) : ''}" role="button" tabindex="0"><span>Đã trích lại cho F2 ›</span><b>${vnd(passed)}</b></div>` : ''}${p ? `<div class="tclick" data-stat="net" data-pid="${p ? esc(p.id) : ''}" role="button" tabindex="0"><span>${back > out ? 'Lời' : 'Số dư'} ›</span><b>${back > out ? signed(back - out) : vnd(out - back)}</b></div>` : ''}${p?.partners?.length ? tile('Tỷ lệ chia lời của tôi', (100 - p.partners.reduce((n, x) => n + x.pct, 0)).toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + '%') : ''}${p ? tile('Vốn cả nhóm', group ? vnd(group) : 'chưa nhập') + tile('Tỷ lệ của tôi', share(out, group)) : ''}</div>` + rows;
 };
 
 const cardHtml = (e, p) => `<article class="card entry e-${['nhan', 'thu', 'hd'].includes(e.type) ? e.type : 'gop'}" data-e="${esc(e.id)}"><div class="bar"><div><p class="kind">${e.type === 'hd' ? 'Hợp đồng' : e.type === 'thu' ? 'Thu về' : e.type === 'nhan' ? 'Cổ đông F2' : 'Góp vốn'}</p><p class="mute">${dmy(e.date)}</p></div><button data-edit>Sửa</button></div><p class="money">${e.type === 'hd' ? esc(e.title || 'Hợp đồng') : vnd(e.amount)}</p><p class="roles">${e.type === 'nhan' ? (who(e.holder) || 'Người khác') + ' → ' + who(ME, 'nhan') + ((e.to ?? (p.role === 'tg' ? p.holder : '')) ? ' → ' + who(e.to ?? p.holder, 'nhan') : '') : e.type === 'thu' ? (who(e.holder) || 'Người chuyển') + ' → ' + who(ME, 'nhan') : e.type === 'hd' ? who(e.holder, 'nhan') : who(ME) + ' → ' + (who(e.holder || p.holder, 'nhan') || 'dự án')}</p>${e.shares?.length ? `<div class="splitlist"><div><span>${who(ME, 'nhan')} giữ</span><b>${vnd(own(e))}</b></div>${e.shares.map(x => `<div><span>${who(x.name, 'nhan')} <small>trích lại</small></span><b>${vnd(x.amount)}</b></div>`).join('')}</div>` : ''}<p class="mute">${esc(e.note)}</p><div class="thumbs"></div></article>`;
@@ -270,7 +271,7 @@ async function render() {
   if (!p) {
     current = null;
     const bal = balances(projects, entries);
-    top.innerHTML = `<div><div class="bar"><h1>Sổ Đất</h1><span class="tbtns"><button id="namebtn">Sổ tên</button><button id="backup">Sao lưu</button></span></div><small>Số dư vốn đang góp (dự án chưa hoàn vốn)</small><div class="totalrow"><div class="total">${vnd(bal.filter(x => x.left > 0).reduce((n, x) => n + x.left, 0))}</div><button id="detail">Chi tiết</button></div><small class="cap">${bal.filter(x => x.left > 0).length} dự án đang góp hiện tại<br>${bal.filter(x => x.left <= 0).length} dự án đã thu gốc<br>Tổng đã góp từ trước đến nay: <b>${vnd(sum(entries))}</b></small>${stats(entries)}</div>`;
+    top.innerHTML = `<div><div class="bar"><h1>Sổ Đất</h1><span class="tbtns"><button id="namebtn">Sổ tên</button><button id="backup">Sao lưu</button></span></div><small>Số dư vốn đang góp (dự án chưa hoàn vốn)</small><div class="totalrow"><div class="total">${vnd(bal.filter(x => x.left > 0).reduce((n, x) => n + x.left, 0))}</div><button id="detail">Chi tiết</button></div><small class="cap"><span class="k1"><b>${bal.filter(x => x.left > 0).length}</b> dự án đang góp hiện tại</span><br><span class="k2"><b>${bal.filter(x => x.left <= 0).length}</b> dự án đã thu gốc</span><br><span class="k3">Tổng đã góp từ trước đến nay: </span><b class="k3b">${vnd(sum(entries))}</b></small>${stats(entries)}</div>`;
     view.innerHTML = `<input class="wide" id="q" type="search" placeholder="Tìm dự án, vị trí, người nhận" value="${esc(query)}"><div class="wide" id="list" style="display:contents"></div>`;
     const list = () => {
       const found = projects.filter(x => `${x.name} ${x.place} ${x.holder}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => lastTouch(b, entries) - lastTouch(a, entries));
@@ -319,9 +320,10 @@ function projRow(x, f, pn, v, es) {
 function itemHtml(i, es, f) {
   const party = i.from === ME ? i.to : i.from, key = String(party || '').trim().toLowerCase();
   const bullets = f === 'paid' ? [] : (es || []).filter(e => e.projectId === i.pid && e.type === 'thu').sort((a, b) => (a.date || '').localeCompare(b.date || '')).map(e => ({ e, sh: (e.shares || []).filter(x => String(x.name || '').trim().toLowerCase() === key) })).filter(x => x.sh.length).map(({ e, sh }) => `<li><small>${dmy(e.date)}</small><span>Thu về <b class="money">${vnd(e.amount)}</b></span><span class="sub">Trích lại cho ${who(party, 'nhan')}</span><b class="money">${vnd(sh.reduce((n, x) => n + x.amount, 0))}</b></li>`);
-  return `<div class="pitem"><div class="pi1"><small>${dmy(i.date)}</small><b class="money">${vnd(i.amount)}</b></div><div class="flow">${who(i.from)} → ${who(i.to, 'nhan')}</div>${i.src ? `<small class="pnote">Từ đợt thu về ${vnd(i.src)}</small>` : ''}${i.note ? `<small class="pnote">${esc(i.note)}</small>` : ''}${bullets.length ? `<ul class="plist"><li class="ph">Chia lời</li>${bullets.join('')}</ul>` : ''}</div>`;
+  return `<div class="pitem" data-eid="${esc(i.eid || '')}" data-pid="${esc(i.pid)}" role="button" tabindex="0"><div class="pi1"><small>${dmy(i.date)}</small><b class="money">${vnd(i.amount)}</b></div><div class="flow">${who(i.from)} → ${who(i.to, 'nhan')}</div>${i.src ? `<small class="pnote">Từ đợt thu về ${vnd(i.src)}</small>` : ''}${i.note ? `<small class="pnote">${esc(i.note)}</small>` : ''}${bullets.length ? `<ul class="plist"><li class="ph">Chia lời</li>${bullets.join('')}</ul>` : ''}</div>`;
 }
-function entryDetail(p, e, imgs) {
+let curOrigin = null;
+function entryDetail(p, e, imgs, back) {
   const kind = { hd: 'Hợp đồng', thu: 'Thu về', nhan: 'Cổ đông F2' }[e.type] || 'Góp vốn';
   const to = e.to ?? (p.role === 'tg' ? p.holder : '');
   const line = (k, v) => v ? `<div class="row"><span class="k"><small>${k}</small></span><span class="v"><b>${v}</b></span></div>` : '';
@@ -330,7 +332,7 @@ function entryDetail(p, e, imgs) {
   $('#sheet').classList.add('detail');
   const list = imgs.map(imgUrl);
   list.forEach((u, n) => { const d = document.createElement('div'); d.className = 'thumb'; d.innerHTML = `<img src="${u}" alt="Chứng từ ${n + 1}">`; d.onclick = () => viewer(list, n); $('#dth').append(d); });
-  $('#dclose').onclick = () => $('#sheet').close();
+  $('#dclose').onclick = () => back ? back() : $('#sheet').close();
   $('#dedit').onclick = () => entrySheet(p, e, imgs);
 }
 function peopleStats(projects, entries) {
@@ -339,7 +341,7 @@ function peopleStats(projects, entries) {
     const label = String(name || '').trim() || 'Chưa ghi tên', key = label.toLowerCase();
     if (!people.has(key)) people.set(key, { label, got: 0, gave: 0, back: 0, paid: 0, by: { got: new Map(), gave: new Map(), back: new Map(), paid: new Map() }, items: { got: [], gave: [], back: [], paid: [] } });
     const x = people.get(key); x[field] += e.amount; x.by[field].set(p.name, (x.by[field].get(p.name) || 0) + e.amount);
-    x.items[field].push({ pid: p.id, project: p.name, amount: e.amount, from: from || 'Chưa ghi tên', to: to || 'Chưa ghi tên', date: date || '', note: e.note || '', src: src || 0 });
+    x.items[field].push({ pid: p.id, project: p.name, amount: e.amount, from: from || 'Chưa ghi tên', to: to || 'Chưa ghi tên', date: date || '', note: e.note || '', src: src || 0, eid: e.id });
   };
   for (const e of entries) {
     const p = projects.find(x => x.id === e.projectId); if (!p) continue;
@@ -352,9 +354,12 @@ function peopleStats(projects, entries) {
 }
 
 document.addEventListener('click', ev => {
-  const t = ev.target.closest && ev.target.closest('[data-stat]'); if (t) statSheet(t.dataset.stat, t.dataset.pid);
+  const t = ev.target.closest && ev.target.closest('[data-stat]'); if (t) { statSheet(t.dataset.stat, t.dataset.pid); return; }
+  const it = ev.target.closest && ev.target.closest('.pitem[data-eid]');
+  if (it && it.dataset.eid && !ev.target.closest('[data-who]')) openItem(it.dataset.pid, it.dataset.eid);
 });
 function statSheet(field, pid) {
+  curOrigin = () => statSheet(field, pid);
   const projects = pid ? lastData.projects.filter(p => p.id === pid) : lastData.projects;
   const entries = pid ? lastData.entries.filter(e => e.projectId === pid) : lastData.entries;
   if (field === 'net' && pid) {
@@ -364,9 +369,10 @@ function statSheet(field, pid) {
   if (field === 'net') return recoverSheet(projects, entries);
   const list = peopleStats(projects, entries).filter(x => x[field] > 0).sort((a, b) => b[field] - a[field]), all = list.reduce((n, x) => n + x[field], 0);
   const title = field === 'gave' ? 'Cổ đông F2 góp cho ' + ME : ME + ' đã trích lại';
-  const note = field === 'gave' ? 'Người đã góp tiền cho ' + ME + ' (cổ đông F2). Bấm vào một dự án để xem từng khoản.' : 'Số tiền ' + ME + ' đã trích lại cho từng người từ các lần chia lời. Bấm vào một dự án để xem từng khoản.';
-  const rows = list.map(x => `<section class="pblk"><div class="sumline"><span>${who(x.label, 'nhan')}</span><b class="money">${vnd(x[field])}</b></div><small class="mute">${share(x[field], all)} trên tổng ${vnd(all)}</small>${[...x.by[field]].map(([pn, v]) => projRow(x, field, pn, v, entries)).join('')}</section>`).join('') || '<p class="mute">Chưa có.</p>';
-  sheet(title, `<p class="mute tabnote">${note}</p>${rows}`);
+  const note = field === 'gave' ? 'Người đã góp tiền cho ' + ME + ' (cổ đông F2). Bấm vào một người để xem các dự án, rồi bấm dự án để xem từng khoản.' : 'Số tiền ' + ME + ' đã trích lại cho từng người từ các lần chia lời. Bấm vào một dự án để xem từng khoản.';
+  const rows = list.map(x => `<section class="pblk pperson"><button type="button" class="phead" aria-expanded="false"><span class="sumline"><span>${who(x.label, 'nhan')}</span><b class="money">${vnd(x[field])} <i class="chev">›</i></b></span><small class="mute">${share(x[field], all)} trên tổng ${vnd(all)} · ${x.by[field].size} dự án</small></button><div class="pbody" hidden>${[...x.by[field]].map(([pn, v]) => projRow(x, field, pn, v, entries)).join('')}</div></section>`).join('') || '<p class="mute">Chưa có.</p>';
+  sheet(title, `${rows}`);
+  document.querySelectorAll('#sheet .phead').forEach(b => b.onclick = () => { const d = b.nextElementSibling, o = d.hidden; d.hidden = !o; b.setAttribute('aria-expanded', o); b.classList.toggle('open', o); });
   document.querySelectorAll('#sheet .prow').forEach(b => b.onclick = () => { const d = b.nextElementSibling, o = d.hidden; d.hidden = !o; b.setAttribute('aria-expanded', o); b.classList.toggle('open', o); });
 }
 const lastTouch = (p, entries) => entries.reduce((m, e) => e.projectId === p.id ? Math.max(m, e.updatedAt || 0) : m, p.updatedAt || 0);
@@ -405,7 +411,7 @@ function detailSheet(projects, entries) {
     }
     const [, , note, vai] = tabs.find(t => t[0] === key);
     const list = people.filter(x => x[key] > 0).sort((a, b) => b[key] - a[key]), all = list.reduce((n, x) => n + x[key], 0);
-    return `<p class="mute tabnote">${note}</p>` + (list.map(x => `<div class="row"><span><b>${who(x.label, vai)}</b><small>${[...x.by[key]].map(([n, v]) => esc(n) + ': ' + vnd(v)).join('<br>')}</small></span><span><b class="money">${vnd(x[key])}</b><small>${share(x[key], all)}</small></span></div>`).join('') || '<p class="mute">Chưa có dữ liệu.</p>') + `<div class="sumline"><span>Tổng cộng</span><b class="money">${vnd(all)}</b></div>`;
+    return `<p class="mute tabnote">${note}</p>` + (list.map(x => { const pc = all ? Math.min(100, Math.round(x[key] / all * 100)) : 0; return `<div class="pcard"><div class="pc1"><span class="pcname">${who(x.label, vai)}</span><b class="money">${vnd(x[key])}</b></div><div class="pc2"><span class="pcshare">${share(x[key], all)}</span><span class="meter"><i style="width:${pc}%"></i></span></div><ul class="pcl">${[...x.by[key]].map(([n, v]) => `<li><span>${esc(n)}</span><b class="money">${vnd(v)}</b></li>`).join('')}</ul></div>`; }).join('') || '<p class="mute">Chưa có dữ liệu.</p>') + `<div class="sumline"><span>Tổng cộng</span><b class="money">${vnd(all)}</b></div>`;
   };
   const s = sheet('Chi tiết', `<div class="tabs" role="tablist">${tabs.map(([k, label], n) => `<button type="button" role="tab" class="tab${n ? '' : ' on'}" data-tab="${k}">${label}</button>`).join('')}</div><div id="tabbody"></div>`);
   const show = key => {
@@ -727,3 +733,11 @@ $('#fab').onclick = async () => {
 };
 open().then(d => { db = d; return render(); }).catch(() => toast('Trình duyệt không mở được bộ nhớ'));
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+
+async function openItem(pid, eid) {
+  const [ps, es, ims] = await Promise.all([all('projects'), all('entries'), all('images')]);
+  const p = ps.find(x => x.id === pid), e = es.find(x => x.id === eid);
+  if (!p || !e) return;
+  const back = curOrigin;
+  entryDetail(p, e, ims.filter(i => i.entryId === e.id), back);
+}
