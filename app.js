@@ -287,10 +287,17 @@ async function render() {
     top.innerHTML = `<div><div class="bar"><h1>Sổ Đất</h1><span class="tbtns"><button id="namebtn">Sổ tên</button><button id="backup">Sao lưu</button></span></div><small>Số dư vốn đang góp (dự án chưa hoàn vốn)</small><div class="totalrow"><div class="total">${vnd(bal.filter(x => x.left > 0).reduce((n, x) => n + x.left, 0))}</div><button id="detail">Chi tiết</button></div><small class="cap"><span class="k1"><b>${bal.filter(x => x.left > 0).length}</b> dự án đang góp hiện tại</span><br><span class="k2"><b>${bal.filter(x => x.left <= 0).length}</b> dự án đã thu gốc</span><br><span class="k3">Tổng đã góp từ trước đến nay: </span><b class="k3b">${vnd(sum(entries))}</b></small>${stats(entries)}</div>`;
     view.innerHTML = `<input class="wide" id="q" type="search" placeholder="Tìm dự án, vị trí, người nhận" value="${esc(query)}"><div class="wide" id="list" style="display:contents"></div>`;
     const list = () => {
-      const found = projects.filter(x => `${x.name} ${x.place} ${x.holder}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => lastTouch(b, entries) - lastTouch(a, entries));
-      $('#list').innerHTML = found.map(x => { const es = entries.filter(e => e.projectId === x.id); const group = x.groupTotal || (pooled(x.role) || sum(es, 'nhan') ? sum(es) + sum(es, 'nhan') : 0); return `<article class="card tap${x.role === 'chu' ? ' chu' : x.role === 'tg' ? ' tg' : ''}" data-id="${esc(x.id)}"><div class="title"><h3><small class="tag">${x.role === 'chu' ? 'Đứng chính' : x.role === 'tg' ? 'Trung gian' : 'Góp vốn'}</small>${esc(x.name)}</h3><time>${dmy(x.date || es.map(e => e.date).sort()[0])}</time></div><div class="chips">${mapLink(x)}${chips(x)}</div><p class="roles">${x.role === 'chu' ? who(ME, 'nhan') + ' đứng chính' : x.role === 'tg' ? who(ME) + ' + người khác góp chung cho ' + (who(x.holder, 'nhan') || 'người nhận') : who(ME) + ' góp cho ' + (who(x.holder, 'nhan') || 'người khác')}</p><div class="amount"><span>Đã góp</span><p class="money">${vnd(sum(es))}</p></div>${pooled(x.role) || sum(es, 'nhan') ? `<div class="amount"><span>Cổ đông F2</span><p class="money">${vnd(sum(es, 'nhan'))}</p></div>` : ''}${bar(sum(es), group)}<div class="facts"><div><span>Lần góp</span><b>${es.filter(e => (e.type || 'gop') === 'gop').length}</b></div><div><span>Tỷ lệ</span><b>${share(sum(es), group)}</b></div><div><span>Thu − góp</span><b>${signed(sum(es, 'thu') - sum(es))}</b></div></div></article>`; }).join('') || '<p class="wide mute">Chưa có dự án. Bấm ＋ để thêm.</p>';
+      const found = projects.filter(x => `${x.name} ${x.place} ${x.holder}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => (!!b.fav - !!a.fav) || lastTouch(b, entries) - lastTouch(a, entries));
+      $('#list').innerHTML = found.map(x => { const es = entries.filter(e => e.projectId === x.id); const group = x.groupTotal || (pooled(x.role) || sum(es, 'nhan') ? sum(es) + sum(es, 'nhan') : 0); return `<article class="card tap${x.role === 'chu' ? ' chu' : x.role === 'tg' ? ' tg' : ''}" data-id="${esc(x.id)}"><div class="title"><h3><small class="tag">${x.role === 'chu' ? 'Đứng chính' : x.role === 'tg' ? 'Trung gian' : 'Góp vốn'}</small>${esc(x.name)}</h3><time>${dmy(x.date || es.map(e => e.date).sort()[0])}</time><button type="button" class="favbtn${x.fav ? ' on' : ''}" data-fav="${esc(x.id)}" aria-pressed="${!!x.fav}" aria-label="${x.fav ? 'Bỏ yêu thích' : 'Yêu thích'}">${x.fav ? '★' : '☆'}</button></div><div class="chips">${mapLink(x)}${chips(x)}</div><p class="roles">${x.role === 'chu' ? who(ME, 'nhan') + ' đứng chính' : x.role === 'tg' ? who(ME) + ' + người khác góp chung cho ' + (who(x.holder, 'nhan') || 'người nhận') : who(ME) + ' góp cho ' + (who(x.holder, 'nhan') || 'người khác')}</p><div class="amount"><span>Đã góp</span><p class="money">${vnd(sum(es))}</p></div>${pooled(x.role) || sum(es, 'nhan') ? `<div class="amount"><span>Cổ đông F2</span><p class="money">${vnd(sum(es, 'nhan'))}</p></div>` : ''}${bar(sum(es), group)}<div class="facts"><div><span>Lần góp</span><b>${es.filter(e => (e.type || 'gop') === 'gop').length}</b></div><div><span>Tỷ lệ</span><b>${share(sum(es), group)}</b></div><div><span>Thu − góp</span><b>${signed(sum(es, 'thu') - sum(es))}</b></div></div></article>`; }).join('') || '<p class="wide mute">Chưa có dự án. Bấm ＋ để thêm.</p>';
       document.querySelectorAll('.maplink').forEach(a => a.onclick = ev => ev.stopPropagation());
       bindChips(projects);
+      document.querySelectorAll('.favbtn').forEach(b => b.onclick = async ev => {
+        ev.stopPropagation();
+        const x = projects.find(p => p.id === b.dataset.fav); if (!x) return;
+        x.fav = !x.fav;
+        await write(s => { s('projects').put({ ...x }); });
+        list(); toast(x.fav ? 'Đã đưa lên đầu (yêu thích)' : 'Đã bỏ yêu thích');
+      });
       document.querySelectorAll('[data-id]').forEach(c => c.onclick = () => { current = c.dataset.id; openGroups.clear(); render(); scrollTo(0, 0); });
     };
     list();
@@ -766,3 +773,35 @@ async function openItem(pid, eid) {
   const back = curOrigin;
   entryDetail(p, e, ims.filter(i => i.entryId === e.id), back);
 }
+
+// ===== Vuốt cạnh màn hình / nút Back của máy để quay lại =====
+// Mỗi lớp đang mở (dự án, bảng, xem ảnh) tương ứng một mục lịch sử; Back đóng lớp trên cùng.
+let hdepth = 0, hsilent = 0, lastPop = 0;
+const layerCount = () => (current ? 1 : 0) + ($('#sheet').open ? 1 : 0) + ($('#viewer').open ? 1 : 0);
+function syncHistory() {
+  const target = layerCount();
+  while (hdepth < target) { try { history.pushState({ sodat: ++hdepth }, ''); } catch { return; } }
+  if (hdepth > target) { const n = hdepth - target; hdepth = target; hsilent++; history.go(-n); }
+}
+window.addEventListener('popstate', () => {
+  lastPop = Date.now();
+  if (hsilent) { hsilent--; return; }
+  if (hdepth > 0) hdepth--;
+  const v = $('#viewer'), s = $('#sheet');
+  if (v.open) v.close();
+  else if (s.open) s.close();
+  else if (current) { current = null; render(); }
+});
+document.addEventListener('close', () => setTimeout(syncHistory, 0), true);
+const _show = HTMLDialogElement.prototype.showModal;
+HTMLDialogElement.prototype.showModal = function () { const r = _show.apply(this, arguments); syncHistory(); return r; };
+const _render = render;
+render = async function () { const r = await _render.apply(this, arguments); syncHistory(); return r; };
+// Dự phòng khi máy không tự có cử chỉ vuốt cạnh: vuốt từ mép trái sang phải để quay lại
+let sw = null;
+addEventListener('touchstart', e => { const t = e.touches[0]; sw = e.touches.length === 1 && t.clientX < 28 ? { x: t.clientX, y: t.clientY, at: Date.now() } : null; }, { passive: true });
+addEventListener('touchend', e => {
+  if (!sw) return; const t = e.changedTouches[0], dx = t.clientX - sw.x, dy = Math.abs(t.clientY - sw.y), began = sw.at; sw = null;
+  if (dx < 70 || dy > dx * 0.6) return;
+  setTimeout(() => { if (lastPop < began && hdepth > 0) history.back(); }, 140);
+}, { passive: true });

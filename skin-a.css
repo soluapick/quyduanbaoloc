@@ -172,3 +172,6 @@ html[data-skin="a"] .pbstat{background:var(--a-sunk);color:var(--ink)}
 html[data-skin="a"] .pbstat.ok{background:color-mix(in srgb,#2a7a4f 14%,transparent);color:#1d6a42}
 html[data-skin="a"] .pbtrack .rest{background:repeating-linear-gradient(45deg,#8883 0 4px,#8881 4px 8px)}
 @media(prefers-color-scheme:dark){html[data-skin="a"] .pbstat.ok{color:#7FC4A0}}
+html[data-skin="a"] .favbtn:not(#fab):not(#toast){background:var(--a-sunk)!important;border:1px solid var(--line)!important;color:#B8892E!important}
+html[data-skin="a"] .favbtn.on:not(#fab):not(#toast){background:#F5EDD6!important;border-color:#E3CF98!important;color:#B8892E!important}
+html[data-skin="a"] .card.tap:has(.favbtn.on){border-color:#E3CF98}
