@@ -591,3 +591,16 @@ header>small:first-of-type{color:#cfe3d6}
 .favbtn.on{background:#ffd36b;color:#7a4b00;border-color:#ffd36b;animation:favpop .35s cubic-bezier(.3,1.6,.5,1)}
 @keyframes favpop{from{transform:scale(.6)}to{transform:scale(1)}}
 .tap .title time+.favbtn{align-self:flex-start}
+
+/* nhãn dự án: một dòng trên cùng (Góp vốn · ngày ở giữa · sao), tên dự án ở dòng dưới */
+.tap .title{display:grid!important;grid-template-columns:auto 1fr auto;grid-template-areas:"tag time fav" "name name name";align-items:center!important;gap:6px 8px}
+.tap .title .tag{grid-area:tag;margin:0;justify-self:start}
+.tap .title time{grid-area:time;justify-self:center;text-align:center}
+.tap .title .favbtn{grid-area:fav;margin:0;justify-self:end}
+.tap .title h3{grid-area:name;margin:4px 0 0;min-width:0;overflow-wrap:anywhere}
+
+/* chuyển màn mượt khi vào / quay lại */
+@keyframes vfwd{from{opacity:0;transform:translateX(22px)}to{opacity:1;transform:none}}
+@keyframes vback{from{opacity:0;transform:translateX(-22px)}to{opacity:1;transform:none}}
+.vfwd{animation:vfwd .24s cubic-bezier(.2,.8,.2,1)}.vback{animation:vback .24s cubic-bezier(.2,.8,.2,1)}
+@media(prefers-reduced-motion:reduce){.vfwd,.vback{animation:none}}
