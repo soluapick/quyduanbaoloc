@@ -797,11 +797,21 @@ const _show = HTMLDialogElement.prototype.showModal;
 HTMLDialogElement.prototype.showModal = function () { const r = _show.apply(this, arguments); syncHistory(); return r; };
 const _render = render;
 render = async function () { const r = await _render.apply(this, arguments); syncHistory(); return r; };
-// Dự phòng khi máy không tự có cử chỉ vuốt cạnh: vuốt từ mép trái sang phải để quay lại
+// Dự phòng khi máy không tự có cử chỉ vuốt cạnh: vuốt từ mép trái sang phải, hoặc từ mép phải sang trái, để quay lại
 let sw = null;
-addEventListener('touchstart', e => { const t = e.touches[0]; sw = e.touches.length === 1 && t.clientX < 28 ? { x: t.clientX, y: t.clientY, at: Date.now() } : null; }, { passive: true });
-addEventListener('touchend', e => {
-  if (!sw) return; const t = e.changedTouches[0], dx = t.clientX - sw.x, dy = Math.abs(t.clientY - sw.y), began = sw.at; sw = null;
-  if (dx < 70 || dy > dx * 0.6) return;
+const EDGE = 44, FAR = 60;
+addEventListener('touchstart', e => {
+  const t = e.touches[0];
+  const side = e.touches.length === 1 ? (t.clientX < EDGE ? 1 : t.clientX > innerWidth - EDGE ? -1 : 0) : 0;
+  sw = side ? { x: t.clientX, y: t.clientY, at: Date.now(), side, done: false } : null;
+}, { passive: true });
+addEventListener('touchmove', e => {
+  if (!sw || sw.done) return;
+  const t = e.touches[0], dx = (t.clientX - sw.x) * sw.side, dy = Math.abs(t.clientY - sw.y);
+  if (dy > 40 && dy > dx) { sw = null; return; }
+  if (dx < FAR) return;
+  sw.done = true; const began = sw.at;
   setTimeout(() => { if (lastPop < began && hdepth > 0) history.back(); }, 140);
 }, { passive: true });
+addEventListener('touchend', () => { sw = null; }, { passive: true });
+addEventListener('touchcancel', () => { sw = null; }, { passive: true });
