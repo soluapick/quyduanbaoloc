@@ -604,3 +604,7 @@ header>small:first-of-type{color:#cfe3d6}
 @keyframes vback{from{opacity:0;transform:translateX(-22px)}to{opacity:1;transform:none}}
 .vfwd{animation:vfwd .24s cubic-bezier(.2,.8,.2,1)}.vback{animation:vback .24s cubic-bezier(.2,.8,.2,1)}
 @media(prefers-reduced-motion:reduce){.vfwd,.vback{animation:none}}
+
+/* làm nổi dự án vừa bấm khi quay lại */
+@keyframes cardpulse{0%{box-shadow:0 0 0 0 #ffd36baa}60%{box-shadow:0 0 0 10px #ffd36b00}100%{box-shadow:0 0 0 0 #ffd36b00}}
+.card.pulse{animation:cardpulse .9s ease-out 1}

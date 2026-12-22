@@ -673,18 +673,39 @@ async function makeBackup() {
   return new File(parts, `so-dat-${today()}.json`, { type: 'application/json' });
 }
 
+const csvCell = v => { v = v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+const toCsv = (rows, extra = []) => {
+  const keys = [...new Set([...extra, ...rows.flatMap(r => Object.keys(r))])];
+  return '\ufeff' + [keys, ...rows.map(r => keys.map(k => r[k]))].map(r => r.map(csvCell).join(',')).join('\r\n');
+};
 async function makeZipBackup() {
   const [projects, entries, images, names] = await Promise.all(STORES.map(all));
   const safe = t => String(t || '').replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').replace(/^\.+/, '').slice(0, 40).trim() || 'du-an';
-  const files = [], list = images.map((i, n) => {
+  const ext = t => ({ 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/heic': 'heic' }[t] || 'jpg');
+  const files = [], photoOf = new Map(), list = images.map((i, n) => {
     const e = entries.find(x => x.id === i.entryId), p = projects.find(x => x.id === e?.projectId || infos(x).some(t => t.id === i.entryId));
-    const name = `anh/${safe(p?.name)}/${safe(e ? e.date : infos(p || {}).find(t => t.id === i.entryId)?.title)}_${n + 1}.jpg`;
+    const name = `anh/${safe(p?.name)}/${safe(e ? e.date : infos(p || {}).find(t => t.id === i.entryId)?.title)}_${n + 1}.${ext(i.type)}`;
     files.push({ name, data: i.data });
-    return { id: i.id, entryId: i.entryId, type: i.type, file: name };
+    photoOf.set(i.entryId, [...(photoOf.get(i.entryId) || []), name]);
+    const { data, ...meta } = i;
+    return { ...meta, file: name };
   });
-  const json = JSON.stringify({ app: 'sodat', version: 1, projects, entries, names, images: list });
-  files.unshift({ name: 'data.json', data: new TextEncoder().encode(json) });
-  return new File(makeZip(files), `so-dat-${today()}.zip`, { type: 'application/zip' });
+  const json = JSON.stringify({ app: 'sodat', version: 1, exportedAt: new Date().toISOString(), counts: { projects: projects.length, entries: entries.length, images: images.length, names: names.length }, projects, entries, names, images: list });
+  const pname = new Map(projects.map(p => [p.id, p.name]));
+  const read = [
+    { name: 'doc-duoc/du-an.csv', data: new TextEncoder().encode(toCsv(projects.map(p => ({ ...p, photos: infos(p).flatMap(t => photoOf.get(t.id) || []).join(' | ') })), ['id', 'name'])) },
+    { name: 'doc-duoc/cac-khoan.csv', data: new TextEncoder().encode(toCsv(entries.map(e => ({ projectName: pname.get(e.projectId), ...e, photos: (photoOf.get(e.id) || []).join(' | ') })), ['projectName', 'date', 'type', 'amount'])) },
+    { name: 'doc-duoc/so-ten.csv', data: new TextEncoder().encode(toCsv(names, ['name', 'note'])) },
+    { name: 'doc-duoc/DOC-TOI.txt', data: new TextEncoder().encode(`Sổ Đất - sao lưu ngày ${today()}\r\n${projects.length} dự án, ${entries.length} khoản, ${images.length} ảnh, ${names.length} tên.\r\n\r\ndata.json: toàn bộ dữ liệu, dùng để khôi phục vào app.\r\nanh/: ảnh chứng từ, mỗi dự án một thư mục.\r\ndoc-duoc/: bản CSV mở được bằng Excel để xem lại.\r\n`) },
+  ];
+  files.unshift({ name: 'data.json', data: new TextEncoder().encode(json) }, ...read);
+  const file = new File(makeZip(files), `so-dat-${today()}.zip`, { type: 'application/zip' });
+  // tự kiểm tra: đọc lại ZIP vừa tạo, đối chiếu số lượng và từng ảnh
+  const back = await readBackup(file);
+  const same = (x, y) => x.byteLength === y.byteLength && crc32(new Uint8Array(x)) === crc32(new Uint8Array(y));
+  if (back.projects.length !== projects.length || back.entries.length !== entries.length || back.names.length !== names.length || back.images.length !== images.length || !back.images.every((im, k) => same(im.data, images[k].data))) throw new Error('kiểm tra file sao lưu không khớp');
+  file.summary = `${projects.length} dự án, ${entries.length} khoản, ${images.length} ảnh, ${names.length} tên`;
+  return file;
 }
 
 // Đọc file ZIP hoặc JSON, trả về dữ liệu có ảnh dạng ArrayBuffer
@@ -698,7 +719,7 @@ async function readBackup(file) {
   d.images = d.images.map(({ file: name, data, ...i }) => {
     const raw = zip ? zip.get(name) : Uint8Array.from(atob(data), c => c.charCodeAt(0)).buffer;
     if (!raw) throw new Error('thiếu ảnh trong file sao lưu');
-    return { ...i, type: 'image/jpeg', data: raw };
+    return { ...i, type: i.type || 'image/jpeg', data: raw };
   });
   return d;
 }
@@ -712,7 +733,7 @@ async function restore(file, replace) {
   await write(s => {
     if (replace) STORES.forEach(n => s(n).clear());
     // Gộp: bản sửa mới hơn được giữ; ảnh đi theo lần góp được cập nhật
-    const newer = r => replace || !mine.has(r.id) || r.updatedAt > mine.get(r.id);
+    const newer = r => replace || !mine.has(r.id) || (r.updatedAt || 0) > (mine.get(r.id) || 0);
     d.names.forEach(n => { if (replace || !haveNames.has(nameKey(n.name))) s('names').put(n); });
     const changed = new Set();
     const taken = d.projects.filter(newer);
@@ -736,8 +757,8 @@ function backupSheet() {
   let backup;
   const create = fn => async () => {
     backup = null; $('#save').hidden = true;
-    try { toast('Đang tạo file…'); backup = await fn(); $('#save').hidden = false; toast('Xong, bấm "Lưu file vào máy"'); }
-    catch { toast('Không tạo được file sao lưu'); }
+    try { toast('Đang tạo file…'); backup = await fn(); $('#save').hidden = false; toast('Đã kiểm tra đủ' + (backup.summary ? ': ' + backup.summary : '') + '. Bấm "Lưu file vào máy"'); }
+    catch (e) { toast('Không tạo được file sao lưu: ' + (e.message || '')); }
   };
   $('#make').onclick = create(makeBackup);
   $('#makezip').onclick = create(makeZipBackup);
@@ -796,36 +817,69 @@ document.addEventListener('close', () => setTimeout(syncHistory, 0), true);
 const _show = HTMLDialogElement.prototype.showModal;
 HTMLDialogElement.prototype.showModal = function () { const r = _show.apply(this, arguments); syncHistory(); return r; };
 const _render = render;
-let prevCur = null, homeY = 0;
+let prevCur = null, homeY = 0, anchor = null;
 render = async function () {
   const before = prevCur, wasHome = !before;
-  if (wasHome) homeY = scrollY;
+  if (wasHome) {
+    homeY = scrollY;
+    const card = current && document.querySelector(`[data-id="${CSS.escape(current)}"]`);
+    anchor = card ? { id: current, top: card.getBoundingClientRect().top } : (anchor && anchor.id === current ? anchor : null);
+  }
   const r = await _render.apply(this, arguments);
-  syncHistory();
+  syncHistory(); clearSwipe();
   if (before !== current) {
     const v = $('#view'), t = $('#top');
     const dir = current ? 'fwd' : 'back';
     [v, t].forEach(el => { if (!el) return; el.classList.remove('vfwd', 'vback'); void el.offsetWidth; el.classList.add(dir === 'fwd' ? 'vfwd' : 'vback'); });
-    if (!current) requestAnimationFrame(() => scrollTo(0, homeY));
+    if (!current) {
+      const card = anchor && document.querySelector(`[data-id="${CSS.escape(anchor.id)}"]`);
+      if (card) { scrollTo(0, scrollY + card.getBoundingClientRect().top - anchor.top); card.classList.remove('pulse'); void card.offsetWidth; card.classList.add('pulse'); }
+      else scrollTo(0, homeY);
+    }
   }
   prevCur = current;
   return r;
 };
-// Dự phòng khi máy không tự có cử chỉ vuốt cạnh: vuốt từ mép trái sang phải, hoặc từ mép phải sang trái, để quay lại
+// Cử chỉ vuốt cạnh (hai bên): màn trên cùng chạy theo ngón tay, thả quá ngưỡng thì quay lại
 let sw = null;
-const EDGE = 44, FAR = 60;
+const EDGE = 44, COMMIT = 80;
+function swipeTargets() {
+  if ($('#viewer').open) return [$('#viewer')];
+  if ($('#sheet').open) return [$('#sheet')];
+  if (current) return [$('#top'), $('#view')];
+  return [];
+}
+function setSwipe(els, d) {
+  const p = Math.min(1, Math.abs(d) / innerWidth);
+  els.forEach(el => { if (!el) return; el.style.transition = 'none'; el.style.transform = `translate3d(${d}px,0,0)`; el.style.opacity = String(1 - p * 0.7); el.style.willChange = 'transform,opacity'; });
+}
+function clearSwipe() {
+  document.querySelectorAll('#top,#view,#sheet,#viewer').forEach(el => { el.style.transition = ''; el.style.transform = ''; el.style.opacity = ''; el.style.willChange = ''; });
+}
 addEventListener('touchstart', e => {
   const t = e.touches[0];
   const side = e.touches.length === 1 ? (t.clientX < EDGE ? 1 : t.clientX > innerWidth - EDGE ? -1 : 0) : 0;
-  sw = side ? { x: t.clientX, y: t.clientY, at: Date.now(), side, done: false } : null;
+  const els = side && hdepth > 0 ? swipeTargets() : [];
+  sw = els.length ? { x: t.clientX, y: t.clientY, at: Date.now(), side, els, on: false } : null;
 }, { passive: true });
 addEventListener('touchmove', e => {
-  if (!sw || sw.done) return;
+  if (!sw) return;
   const t = e.touches[0], dx = (t.clientX - sw.x) * sw.side, dy = Math.abs(t.clientY - sw.y);
-  if (dy > 40 && dy > dx) { sw = null; return; }
-  if (dx < FAR) return;
-  sw.done = true; const began = sw.at;
-  setTimeout(() => { if (lastPop < began && hdepth > 0) history.back(); }, 140);
+  if (!sw.on) { if (dy > 24 && dy > dx) { sw = null; return; } if (dx < 8) return; sw.on = true; }
+  sw.dx = Math.max(0, dx);
+  setSwipe(sw.els, sw.dx * sw.side);
 }, { passive: true });
-addEventListener('touchend', () => { sw = null; }, { passive: true });
-addEventListener('touchcancel', () => { sw = null; }, { passive: true });
+function endSwipe() {
+  if (!sw) return; const s = sw; sw = null;
+  if (!s.on) return;
+  if (s.dx >= COMMIT) {
+    s.els.forEach(el => { if (!el) return; el.style.transition = 'transform .18s ease-out, opacity .18s ease-out'; el.style.transform = `translate3d(${s.side * innerWidth * 0.5}px,0,0)`; el.style.opacity = '0'; });
+    const began = s.at;
+    setTimeout(() => { if (lastPop < began && hdepth > 0) history.back(); else clearSwipe(); setTimeout(clearSwipe, 450); }, 170);
+  } else {
+    s.els.forEach(el => { if (!el) return; el.style.transition = 'transform .22s cubic-bezier(.2,.8,.2,1), opacity .22s'; el.style.transform = 'translate3d(0,0,0)'; el.style.opacity = '1'; });
+    setTimeout(clearSwipe, 260);
+  }
+}
+addEventListener('touchend', endSwipe, { passive: true });
+addEventListener('touchcancel', endSwipe, { passive: true });
