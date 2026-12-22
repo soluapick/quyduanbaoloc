@@ -133,6 +133,7 @@ function suggest(input) {
 }
 const bindNames = root => root.querySelectorAll('[name=holder],[name=to],.pn').forEach(i => { if (!i.dataset.sg) { i.dataset.sg = 1; suggest(i); } });
 function nameSheet(editing = null) {
+  navView(() => nameSheet(editing));
   const x = editing ? nameBook.find(n => n.id === editing) : null;
   sheet('Sổ tên', `<form id="nf"><label>Tên<input name="nm" required maxlength="40" autocomplete="off" value="${esc(x?.name)}"></label><label>Ghi chú (không bắt buộc)<input name="nt" maxlength="60" autocomplete="off" placeholder="Số điện thoại, quan hệ..." value="${esc(x?.note)}"></label><button class="primary">${x ? 'Lưu thay đổi' : 'Thêm vào sổ'}</button>${x ? '<button type="button" class="danger" id="nd">Xóa tên này</button><button type="button" id="nc">Hủy</button>' : ''}</form><button type="button" id="nimp" class="wide">Nhập các tên đã dùng trong app</button><div class="names">${nameBook.map(n => `<button type="button" class="row" data-id="${esc(n.id)}"><span><b>${esc(n.name)}</b><small>${esc(n.note)}</small></span><span>Xem ›</span></button>`).join('') || '<p class="mute">Sổ tên đang trống.</p>'}</div>`);
   const form = $('#nf');
@@ -162,11 +163,12 @@ async function personView(id, byName) {
   const [ps, es] = await Promise.all([all('projects'), all('entries')]);
   const x = peopleStats(ps, es).find(q => nameKey(q.label) === nameKey(n.name)) || { got: 0, gave: 0, back: 0, paid: 0, by: { got: new Map(), gave: new Map(), back: new Map(), paid: new Map() } };
   const blk = (f, title) => !x.by[f].size ? '' : `<section class="pblk pv pv-${f}"><div class="sumline"><span>${title}</span><b class="money">${vnd(x[f])}</b></div>${[...x.by[f]].map(([pn, v]) => projRow(x, f, pn, v, es)).join('') || '<p class="mute">Chưa có.</p>'}</section>`;
+  navView(() => personView(id, byName));
   sheet(n.name, `<p class="mute">${esc(n.note)}</p>${blk('got', 'Đã nhận vốn') + blk('gave', 'Vốn góp') + blk('paid', 'Đã được trích lại') + blk('back', 'Đã chuyển lại') || '<p class="mute">Chưa có giao dịch nào.</p>'}<div class="dact">${n.id ? '<button type="button" id="pe">Sửa tên</button>' : '<button type="button" id="padd2">Lưu vào sổ tên</button>'}<button type="button" class="primary" id="pb">${id ? '‹ Về sổ tên' : 'Đóng'}</button></div>`);
   document.querySelectorAll('#sheet .prow').forEach(b => b.onclick = () => slideToggle(b));
   $('#sheet').classList.add('detail');
   if (n.id) $('#pe').onclick = () => nameSheet(n.id); else $('#padd2').onclick = async () => { await write(st => st('names').put({ id: uid(), name: n.name, note: '' })); await loadNames(); toast('Đã lưu vào sổ tên'); personView(null, n.name); };
-  $('#pb').onclick = () => id ? nameSheet() : $('#sheet').close();
+  $('#pb').onclick = () => sheetStack.length ? sheetBack() : id ? nameSheet() : $('#sheet').close();
 }
 const infos = p => Array.isArray(p.infos) ? p.infos : [];
 const chips = (p, add) => infos(p).map((x, n) => `<button type="button" class="chip" data-info="${n}" data-p="${esc(p.id)}">${icon(x.title)}${esc(x.title)}</button>`).join('') + (add ? `<button type="button" class="chip add" data-info="new" data-p="${esc(p.id)}">＋ Nhãn</button>` : '');
@@ -355,7 +357,11 @@ function itemHtml(i, es, f) {
   return `<div class="pitem" data-eid="${esc(i.eid || '')}" data-pid="${esc(i.pid)}" role="button" tabindex="0"><div class="pi1"><small>${dmy(i.date)}</small><b class="money">${vnd(i.amount)}</b></div><div class="flow">${who(i.from)} → ${who(i.to, 'nhan')}</div>${i.src ? `<small class="pnote">Từ đợt thu về ${vnd(i.src)}</small>` : ''}${i.note ? `<small class="pnote">${esc(i.note)}</small>` : ''}${bullets.length ? `<ul class="plist"><li class="ph">Chia lời</li>${bullets.join('')}</ul>` : ''}</div>`;
 }
 let curOrigin = null;
+let sheetStack = [], sheetCur = null, pendingView = null, popping = false;
+const navView = f => { pendingView = f; };
+const sheetBack = () => sheetStack.length ? history.back() : $('#sheet').close();
 function entryDetail(p, e, imgs, back) {
+  navView(() => entryDetail(p, e, imgs, back));
   const kind = { hd: 'Hợp đồng', thu: 'Thu về', nhan: 'Cổ đông F2' }[e.type] || 'Góp vốn';
   const to = e.to ?? (p.role === 'tg' ? p.holder : '');
   const line = (k, v) => v ? `<div class="row"><span class="k"><small>${k}</small></span><span class="v"><b>${v}</b></span></div>` : '';
@@ -364,7 +370,7 @@ function entryDetail(p, e, imgs, back) {
   $('#sheet').classList.add('detail');
   const list = imgs.map(imgUrl);
   list.forEach((u, n) => { const d = document.createElement('div'); d.className = 'thumb'; d.innerHTML = `<img src="${u}" alt="Chứng từ ${n + 1}">`; d.onclick = () => viewer(list, n); $('#dth').append(d); });
-  $('#dclose').onclick = () => back ? back() : $('#sheet').close();
+  $('#dclose').onclick = sheetBack;
   $('#dedit').onclick = () => entrySheet(p, e, imgs);
 }
 function peopleStats(projects, entries) {
@@ -391,6 +397,7 @@ document.addEventListener('click', ev => {
   if (it && it.dataset.eid && !ev.target.closest('[data-who]')) openItem(it.dataset.pid, it.dataset.eid);
 });
 function statSheet(field, pid) {
+  navView(() => statSheet(field, pid));
   curOrigin = () => statSheet(field, pid);
   const projects = pid ? lastData.projects.filter(p => p.id === pid) : lastData.projects;
   const entries = pid ? lastData.entries.filter(e => e.projectId === pid) : lastData.entries;
@@ -457,12 +464,17 @@ function detailSheet(projects, entries) {
 
 function sheet(title, body) {
   const s = $('#sheet');
+  if (s._ct) { sheetStack = []; sheetCur = null; }
+  if (s.open && !popping && sheetCur) sheetStack.push({ redo: sheetCur, y: s.scrollTop, open: [...s.querySelectorAll('.prow')].map((r, i) => r.classList.contains('open') ? i : -1).filter(i => i >= 0) });
+  sheetCur = pendingView; pendingView = null;
+  clearSwipe();
   s.innerHTML = `<div class="bar"><h2>${title}</h2><button type="button" id="close">Đóng</button></div>${body}`;
   s.classList.remove('detail');
   if (s._ct) { clearTimeout(s._ct); s._ct = 0; s.classList.remove('closing'); }
   if (!s.open) s.showModal();
   $('#close').onclick = () => s.close();
   bindNames(s);
+  syncHistory();
   return s;
 }
 const field = (label, name, value, extra = '') => `<label>${label}<input name="${name}" value="${esc(value)}" ${extra}></label>`;
@@ -798,7 +810,7 @@ async function openItem(pid, eid) {
 // ===== Vuốt cạnh màn hình / nút Back của máy để quay lại =====
 // Mỗi lớp đang mở (dự án, bảng, xem ảnh) tương ứng một mục lịch sử; Back đóng lớp trên cùng.
 let hdepth = 0, hsilent = 0, lastPop = 0;
-const layerCount = () => (current ? 1 : 0) + ($('#sheet').open ? 1 : 0) + ($('#viewer').open ? 1 : 0);
+const layerCount = () => (current ? 1 : 0) + ($('#sheet').open ? 1 + sheetStack.length : 0) + ($('#viewer').open ? 1 : 0);
 function syncHistory() {
   const target = layerCount();
   while (hdepth < target) { try { history.pushState({ sodat: ++hdepth }, ''); } catch { return; } }
@@ -810,10 +822,19 @@ window.addEventListener('popstate', () => {
   if (hdepth > 0) hdepth--;
   const v = $('#viewer'), s = $('#sheet');
   if (v.open) v.close();
-  else if (s.open) s.close();
+  else if (s.open) {
+    if (sheetStack.length && !s._ct) {
+      const it = sheetStack.pop(); popping = true;
+      Promise.resolve(it.redo()).catch(() => {}).then(() => {
+        popping = false;
+        s.querySelectorAll('.prow').forEach((r, i) => { if (it.open.includes(i) && r.nextElementSibling) { r.classList.add('open'); r.setAttribute('aria-expanded', true); r.nextElementSibling.classList.add('open'); } });
+        s.scrollTop = it.y;
+      });
+    } else s.close();
+  }
   else if (current) { current = null; render(); }
 });
-document.addEventListener('close', () => setTimeout(syncHistory, 0), true);
+document.addEventListener('close', e => { if (e.target.id === 'sheet') { sheetStack = []; sheetCur = null; pendingView = null; } setTimeout(syncHistory, 0); }, true);
 const _show = HTMLDialogElement.prototype.showModal;
 HTMLDialogElement.prototype.showModal = function () { const r = _show.apply(this, arguments); syncHistory(); return r; };
 const _render = render;
@@ -850,8 +871,8 @@ function swipeTargets() {
   return [];
 }
 function setSwipe(els, d) {
-  const p = Math.min(1, Math.abs(d) / innerWidth);
-  els.forEach(el => { if (!el) return; el.style.transition = 'none'; el.style.transform = `translate3d(${d}px,0,0)`; el.style.opacity = String(1 - p * 0.7); el.style.willChange = 'transform,opacity'; });
+  const p = Math.min(1, Math.abs(d) / innerWidth), x = d * 0.85;
+  els.forEach(el => { if (!el) return; el.style.transition = 'none'; el.style.transform = `translate3d(${x}px,0,0)`; el.style.opacity = String(1 - p * 0.25); el.style.willChange = 'transform'; });
 }
 function clearSwipe() {
   document.querySelectorAll('#top,#view,#sheet,#viewer').forEach(el => { el.style.transition = ''; el.style.transform = ''; el.style.opacity = ''; el.style.willChange = ''; });
@@ -861,22 +882,25 @@ addEventListener('touchstart', e => {
   const side = e.touches.length === 1 ? (t.clientX < EDGE ? 1 : t.clientX > innerWidth - EDGE ? -1 : 0) : 0;
   const els = side && hdepth > 0 ? swipeTargets() : [];
   sw = els.length ? { x: t.clientX, y: t.clientY, at: Date.now(), side, els, on: false } : null;
-}, { passive: true });
+  // chặn cử chỉ vuốt-lùi mặc định của iPhone (tránh lùi hai lần và hiện trang trắng)
+  if (sw && (t.clientX < 22 || t.clientX > innerWidth - 22) && e.cancelable) e.preventDefault();
+}, { passive: false });
 addEventListener('touchmove', e => {
   if (!sw) return;
   const t = e.touches[0], dx = (t.clientX - sw.x) * sw.side, dy = Math.abs(t.clientY - sw.y);
   if (!sw.on) { if (dy > 24 && dy > dx) { sw = null; return; } if (dx < 8) return; sw.on = true; }
+  if (e.cancelable) e.preventDefault();
   sw.dx = Math.max(0, dx);
   setSwipe(sw.els, sw.dx * sw.side);
-}, { passive: true });
+}, { passive: false });
 function endSwipe() {
   if (!sw) return; const s = sw; sw = null;
   if (!s.on) return;
-  if (s.dx >= COMMIT) {
-    s.els.forEach(el => { if (!el) return; el.style.transition = 'transform .18s ease-out, opacity .18s ease-out'; el.style.transform = `translate3d(${s.side * innerWidth * 0.5}px,0,0)`; el.style.opacity = '0'; });
-    const began = s.at;
-    setTimeout(() => { if (lastPop < began && hdepth > 0) history.back(); else clearSwipe(); setTimeout(clearSwipe, 450); }, 170);
-  } else {
+  if (s.dx >= COMMIT && lastPop < s.at && hdepth > 0) {
+    history.back();                      // lùi ngay, hiệu ứng đóng do màn hình tự chạy
+    setTimeout(clearSwipe, 450);
+  } else if (s.dx >= COMMIT) clearSwipe();
+  else {
     s.els.forEach(el => { if (!el) return; el.style.transition = 'transform .22s cubic-bezier(.2,.8,.2,1), opacity .22s'; el.style.transform = 'translate3d(0,0,0)'; el.style.opacity = '1'; });
     setTimeout(clearSwipe, 260);
   }
