@@ -321,7 +321,7 @@ async function render() {
     });
     bindChips(projects);
     bindGroups(view);
-    $('#back').onclick = () => { current = null; render(); };
+    $('#back').onclick = () => { if (projReturn) history.back(); else { current = null; render(); } };
     $('#edit').onclick = () => projectSheet(p);
   }
   animate();
@@ -418,16 +418,35 @@ const lastTouch = (p, entries) => entries.reduce((m, e) => e.projectId === p.id 
 function balances(projects, entries) {
   return projects.map(p => { const es = entries.filter(e => e.projectId === p.id), out = sum(es), back = sum(es, 'thu'); return { p, out, back, left: out - back }; }).filter(x => x.out > 0);
 }
+let projReturn = null;
+function goProject(id) {
+  const s = $('#sheet');
+  projReturn = sheetCur ? { redo: sheetCur, y: s.scrollTop, stack: sheetStack.slice() } : null;
+  s.close(); current = id; openGroups.clear(); render(); scrollTo(0, 0);
+}
+// rời trang dự án: nếu vào từ một bảng (Chi tiết, Thu về...) thì mở lại đúng bảng đó
+async function leaveProject() {
+  const r = projReturn; projReturn = null;
+  current = null; await render();
+  if (!r) return;
+  popping = true;
+  try { await r.redo(); } catch {}
+  popping = false;
+  sheetStack = r.stack; $('#sheet').scrollTop = r.y; syncHistory();
+}
 function recoverSheet(projects, entries) {
+  navView(() => recoverSheet(lastData.projects, lastData.entries));
   const rows = projects.map(p => { const es = entries.filter(e => e.projectId === p.id), out = sum(es), back = sum(es, 'thu'); return { p, out, back, left: out - back }; }).filter(x => x.out > 0);
   const open = rows.filter(x => x.left > 0).sort((a, b) => b.left - a.left), done = rows.filter(x => x.left <= 0).sort((a, b) => a.left - b.left);
   const line = x => `<button type="button" class="row" data-go="${esc(x.p.id)}"><span><b>${esc(x.p.name)}</b><small>Góp ${vnd(x.out)}<br>Đã thu ${vnd(x.back)}</small></span><span><b class="money">${x.left > 0 ? vnd(x.left) : signed(-x.left)}</b><small>${x.left > 0 ? 'còn chưa thu' : x.left === 0 ? 'vừa đủ gốc' : 'lời'}</small></span></button>`;
   const sec = (t, a, tone) => `<section class="pblk"><div class="sumline"><span>${t}</span><b class="money">${a.length} dự án</b></div>${a.map(line).join('') || '<p class="mute">Không có.</p>'}</section>`;
   const sum2 = open.reduce((n, x) => n + x.left, 0);
   const box = sheet('Thu về theo dự án', `<p class="mute tabnote">Dự án chưa thu đủ gốc còn tổng <b>${vnd(sum2)}</b> đang nằm trong đất.</p>${rows.length ? sec('Chưa thu hết gốc', open) + sec('Đã thu đủ gốc', done) : '<p class="mute">Chưa có khoản góp vốn nào của ' + ME + '.</p>'}`);
-  document.querySelectorAll('#sheet [data-go]').forEach(b => b.onclick = () => { $('#sheet').close(); current = b.dataset.go; openGroups.clear(); render(); scrollTo(0, 0); });
+  document.querySelectorAll('#sheet [data-go]').forEach(b => b.onclick = () => goProject(b.dataset.go));
 }
-function detailSheet(projects, entries) {
+let detailKey = 'done';
+function detailSheet(projects, entries, startTab) {
+  navView(() => detailSheet(lastData.projects, lastData.entries, detailKey));
   const total = sum(entries), people = peopleStats(projects, entries);
   const tabs = [
     ['done', 'Hoàn vốn'],
@@ -455,11 +474,12 @@ function detailSheet(projects, entries) {
   const s = sheet('Chi tiết', `<div class="tabs" role="tablist">${tabs.map(([k, label], n) => `<button type="button" role="tab" class="tab${n ? '' : ' on'}" data-tab="${k}">${label}</button>`).join('')}</div><div id="tabbody"></div>`);
   const show = key => {
     s.querySelectorAll('.tab').forEach(b => { const on = b.dataset.tab === key; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+    detailKey = key;
     const box = $('#tabbody'); box.innerHTML = body(key); box.classList.remove('swap'); void box.offsetWidth; box.classList.add('swap');
-    box.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { s.close(); current = b.dataset.go; openGroups.clear(); render(); scrollTo(0, 0); });
+    box.querySelectorAll('[data-go]').forEach(b => b.onclick = () => goProject(b.dataset.go));
   };
   s.querySelectorAll('.tab').forEach(b => b.onclick = () => show(b.dataset.tab));
-  show(tabs[0][0]);
+  show(tabs.some(t => t[0] === startTab) ? startTab : tabs[0][0]);
 }
 
 function sheet(title, body) {
@@ -832,7 +852,7 @@ window.addEventListener('popstate', () => {
       });
     } else s.close();
   }
-  else if (current) { current = null; render(); }
+  else if (current) leaveProject();
 });
 document.addEventListener('close', e => { if (e.target.id === 'sheet') { sheetStack = []; sheetCur = null; pendingView = null; } setTimeout(syncHistory, 0); }, true);
 const _show = HTMLDialogElement.prototype.showModal;
